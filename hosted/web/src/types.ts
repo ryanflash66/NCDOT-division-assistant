@@ -66,6 +66,8 @@ export type PageReading = {
   image: string;
   /** [OCR text, image reading] snippets around each differing number. */
   differences: [string, string][];
+  /** Why the page was read: "scan", "rotated", "picture" (a drawing), "figure". Absent in older answers. */
+  reasons?: string[];
 };
 
 export type StepEvent = {
@@ -115,7 +117,7 @@ export type AnswerPayload = {
    */
   backup_model?: boolean;
   /**
-   * One warning per cited page whose two readings differ (DAR-739): a low-quality scan, the two
+   * One warning per cited page whose two readings differ (DAR-739): a low-quality scan (or a drawing or figure), the two
    * readings, and "check the page". Absent in answers saved before it.
    */
   notices?: string[];

@@ -145,6 +145,12 @@ export function SourcesPanel() {
  * The cited page as OpenAI read it from the page image, under the OCR excerpt above it (DAR-739):
  * shown only for a page whose two readings differ, so the reader can compare them with the page.
  */
+/** Whether a reading's page is a scan or sideways page; a reading from before reasons were kept counts as one. */
+function isScan(reading: PageReading): boolean {
+  const reasons = reading.reasons ?? [];
+  return reasons.length === 0 || reasons.includes("scan") || reasons.includes("rotated");
+}
+
 function PageReadingBox({ reading }: { reading: PageReading }) {
   const [open, setOpen] = useState(false);
   const textId = useId();
@@ -153,7 +159,7 @@ function PageReadingBox({ reading }: { reading: PageReading }) {
     <div className="aui-page-reading mt-2 rounded-r border-l-[3px] border-amber-400 bg-amber-50/60 px-2.5 py-2 text-[0.9rem] leading-relaxed dark:bg-amber-950/30">
       <p className="text-[0.8rem] font-semibold text-muted-foreground">
         {reading.agreement === "image_only"
-          ? `Read from the page image (PDF p.${reading.page}); the scan had no text`
+          ? `Read from the page image (PDF p.${reading.page}); ${isScan(reading) ? "the scan had no text" : "no text could be taken from the page"}`
           : `Read from the page image (PDF p.${reading.page}); differs from the text above`}
       </p>
       <p id={textId} className={cn("whitespace-pre-line", long && !open && "line-clamp-5")}>
