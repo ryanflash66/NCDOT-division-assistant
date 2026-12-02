@@ -203,6 +203,37 @@ def test_no_notice_when_the_page_differs_only_where_the_answer_doesnt_look():
     assert rd.notice("Doc, PDF page 3", [marked], "Close the lane first [1].") is None
 
 
+def test_a_drawing_page_and_a_scan_page_are_named_differently_in_the_notice():
+    # PM, Dec 2: the notice follows why the page was read; most disagreeing pages are drawings, not scans.
+    differences = [["taper 0.5 in", "taper 1.5 in"]]
+    answer = "The taper is 1 1/2 in [1]."
+
+    def notice_for(*reasons):
+        reading = {"page": 5, "agreement": rd.DISAGREE, "differences": differences, "reasons": list(reasons)}
+        return rd.notice("Doc, PDF page 5", [reading], answer)
+
+    assert notice_for("scan").startswith("Doc, PDF page 5 is from a low-quality scan; the two readings differ")
+    assert notice_for("rotated", "figure").startswith("Doc, PDF page 5 is from a low-quality scan;")
+    assert notice_for("picture", "figure").startswith("Doc, PDF page 5 is from a drawing; the two readings differ")
+    assert notice_for("figure").startswith("Doc, PDF page 5 is from a figure;")
+    assert notice_for().startswith("Doc, PDF page 5 is from a low-quality scan;")  # an answer saved before reasons
+    image_only = {"page": 6, "agreement": rd.IMAGE_ONLY, "differences": [], "reasons": ["picture"]}
+    assert rd.notice("Doc, PDF page 6", [image_only]).startswith("Doc, PDF page 6 is from a drawing; the text could")
+
+
+def test_the_page_reasons_reach_the_sources_payload_but_not_the_prompt(tmp_path):
+    row = dict(_row(rd.DISAGREE, PERMIT_IMAGE, [["0.5 in depth", "1.5 in depth"]]), reasons=["picture"])
+    readings = rd.from_json({"pages": {"utilities": {APPENDIX: {"278": row}}}})
+    (hit,) = readings.annotate([Hit(1.0, _chunk(278, PERMIT_OCR))])
+
+    _, (source,) = attach_sources("Depth 1 1/2 inches [1].", [hit])
+    assert source.as_dict()["readings"][0]["reasons"] == ["picture"]
+    assert "is from a drawing" in source.notice("Depth 1 1/2 inches [1].")
+    # The model's wording is the final locked run's (0788e28): no page kind, no notice text.
+    prompt = passage_text(hit.chunk)
+    assert rd.READING_HEADER.format(page=278) in prompt and "drawing" not in prompt and "low-quality" not in prompt
+
+
 def test_a_value_only_one_reading_has_is_named_as_such():
     # tmsd-h009: the OCR text lost the sign's mileage; the image reading has it.
     reading = {"page": 39, "agreement": rd.DISAGREE, "differences": [[rd.MISSING, "s jet boats 2.5 dick and harry"]]}

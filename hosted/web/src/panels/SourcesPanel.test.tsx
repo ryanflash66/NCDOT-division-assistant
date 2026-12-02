@@ -266,4 +266,16 @@ describe("SourcesPanel page readings (DAR-739)", () => {
     expect(screen.getByText(/Read from the page image \(PDF p\.278\); differs from the text above/)).toBeTruthy();
     expect(screen.getAllByText(/Read from the page image/)).toHaveLength(1);
   });
+
+  it("calls a page OCR found no text on a scan only when it is one", () => {
+    const scan = { page: 3, agreement: "image_only", image: "Bay taper 150'", differences: [], reasons: ["scan"] };
+    const drawing = { page: 4, agreement: "image_only", image: "Taper 50'", differences: [], reasons: ["picture"] };
+    render(
+      <Harness
+        messages={[question("q1", "What is the taper?"), answer("a1", payload([source(1, { readings: [scan] }), source(2, { readings: [drawing] })]))]}
+      />,
+    );
+    expect(screen.getByText(/PDF p\.3\); the scan had no text/)).toBeTruthy();
+    expect(screen.getByText(/PDF p\.4\); no text could be taken from the page/)).toBeTruthy();
+  });
 });

@@ -86,10 +86,26 @@ READING_RULE = (
     "the text extracted from the page looked wrong (a scan, a sideways table or a drawing). Where the two differ, "
     "take the value from the image reading, and cite the passage's number as usual."
 )
-NOTICE = ("{where} is from a low-quality scan; the two readings differ ({pairs}). "
+# The notices are only shown to the reader; the model's wording (READING_HEADER, READING_RULE) is
+# as it was in the final locked run (0788e28), so that run still describes what ships.
+NOTICE = ("{where} is from {kind}; the two readings differ ({pairs}). "
           "Check the page before relying on this value.")
-NOTICE_NO_TEXT = ("{where} is from a low-quality scan; the text could only be read from the page image. "
+NOTICE_NO_TEXT = ("{where} is from {kind}; the text could only be read from the page image. "
                   "Check the page before relying on this value.")
+# What the notice calls the page, by why it was read (PM, Dec 2): most disagreeing pages are
+# drawings whose picture text differs, not scans (418 of 595 have no scan or rotated reason).
+SCAN_KIND, DRAWING_KIND, FIGURE_KIND = "a low-quality scan", "a drawing", "a figure"
+
+
+def page_kind(readings: Sequence[Mapping[str, Any]]) -> str:
+    """What the notice calls a source's pages: a scan or sideways page wins, then a drawing, then a figure.
+
+    A reading without reasons (an answer saved before they were kept) stays "a low-quality scan".
+    """
+    reasons = {r for reading in readings for r in reading.get("reasons") or ()}
+    if not reasons or reasons & {"scan", "rotated"}:
+        return SCAN_KIND
+    return DRAWING_KIND if "picture" in reasons else FIGURE_KIND
 
 # Markup that is not on the printed page: pymupdf4llm's comments and picture-text marks,
 # Markdown emphasis and headings, table bars, and the "OCR text (...)" lines rag.ocr adds.
@@ -212,6 +228,8 @@ class PageReading:
     differences: Tuple[Tuple[str, str], ...] = ()
     # The transcription ran out of completion tokens before the page did (read_pages' `cut_off`).
     cut_off: bool = False
+    # Why the page was read (read_pages' `reasons`: scan, rotated, picture, figure); names the page in the notice.
+    reasons: Tuple[str, ...] = ()
 
     @property
     def differs(self) -> bool:
@@ -243,6 +261,8 @@ class PageReading:
                "differences": [list(d) for d in self.differences]}
         if self.cut_off:
             out["cut_off"] = True
+        if self.reasons:
+            out["reasons"] = list(self.reasons)
         return out
 
 
@@ -424,7 +444,8 @@ def from_json(data: Mapping[str, Any]) -> Readings:
                     pages[(division, file, int(page))] = PageReading(
                         int(page), row["agreement"], row["image"],
                         tuple((str(a), str(b)) for a, b in row.get("differences") or ()),
-                        cut_off=bool(row.get("cut_off")))
+                        cut_off=bool(row.get("cut_off")),
+                        reasons=tuple(str(r) for r in row.get("reasons") or ()))
     except (AttributeError, TypeError, ValueError):
         log.warning("page readings are malformed; answering without them")
         return Readings()
@@ -471,7 +492,7 @@ def notice(where: str, readings: Sequence[Mapping[str, Any]], answer: str = "") 
         return None
     pairs = [tuple(d) for r in differing for d in r.get("differences") or ()]
     if not pairs:
-        return NOTICE_NO_TEXT.format(where=where)
+        return NOTICE_NO_TEXT.format(where=where, kind=page_kind(differing))
     stated = _numbers_of(_CITATION.sub(" ", answer))
     pairs = [d for d in pairs if _numbers_of(d[0] + " " + d[1]) & stated]
     if not pairs:
@@ -481,7 +502,7 @@ def notice(where: str, readings: Sequence[Mapping[str, Any]], answer: str = "") 
     pairs.sort(key=lambda d: MISSING in d)
     shown = "; ".join(_pair_text(_around(ocr, stated), _around(image, stated))
                       for ocr, image in pairs[:NOTICE_DIFFERENCES])
-    return NOTICE.format(where=where, pairs=shown)
+    return NOTICE.format(where=where, kind=page_kind(differing), pairs=shown)
 
 
 def _around(snippet: str, stated: set, words: int = NOTICE_WORDS) -> str:
