@@ -44,7 +44,9 @@ DEFAULT_CANDIDATES = 40
 # asked of all divisions, 40, 60 and 120 found the same gold pages (38 in the top 5, 39 in the
 # top 8; 40 asked of their own division), while 120 doubled the local rerank time (0.29 s, 0.41 s,
 # 0.81 s per question; reranking 40 takes 5.4 s on Vercel's CPU). So the rerank costs what a
-# single division's does.
+# single division's does. A message asking two or three questions gives each part this many
+# (DAR-742: sharing them, the second part's page sat at merged rank 24 and was cut), so such a
+# message's rerank costs one division's per part.
 DEFAULT_MERGED_CANDIDATES = 40
 
 # A Markdown pipe table: a row of cells, then the separator row (|---|---|) the
@@ -192,7 +194,7 @@ class Retriever:
 
     def retrieve(self, question: str, division: Optional[str], k: int = 5,
                  timer: Optional[StepTimer] = None, candidates: Optional[int] = None,
-                 sources: Optional[Sequence[str]] = None) -> List[Hit]:
+                 sources: Optional[Sequence[str]] = None, parts: Sequence[str] = ()) -> List[Hit]:
         """The k best chunks of `division` for the question (all divisions when None).
 
         `sources` (document file names) limits the search to those documents.
@@ -205,17 +207,32 @@ class Retriever:
         the question names (query.parse) more; the vector search gets the
         question as asked. `timer` records the embed, search (both searches)
         and rerank steps.
+
+        With two or more `parts` (Answerer.search_queries: a follow-up with its
+        topic before it, and the same question alone, DAR-744), each part is
+        searched and reranked on its own, with its share of the candidates
+        (`candidates // len(parts)`, at least k), and the parts' rankings are
+        interleaved (_interleaved): first of each, then second of each. So the
+        rerank costs what one question's does, and each part gets its best
+        pages into the top k. One division's fused ranking is deep enough to
+        share: the Detail 3-2A page of tmsd-003 (DAR-742) is fused 8th in its
+        own division, and the TMP definition page 1st (DAR-744).
         """
+        queries = list(parts) if len(parts) > 1 else [question]
         pool = max(k, candidates or self.candidates) if self.reranker else k
-        hits = self.candidates_for(question, division, pool, timer=timer, sources=sources)
-        if self.reranker and len(hits) > 1:
-            with timed(timer, "rerank"):
-                hits = rerank_text_only(self.reranker, question, hits) if self.text_only else rerank(self.reranker, question, hits)
-        # Pages are only aggregated after a rerank (__init__ turns it off without a reranker): unreranked,
-        # a chunk only the keyword search found carries its BM25 score (8.4) and the others their cosine
-        # (under 1), so ranking pages by score would throw away the fusion's order.
-        return aggregate_pages(hits, self.page_aggregation, k, max_per_page=self.max_chunks_per_page,
-                               max_per_document=self.max_chunks_per_document)
+        share = max(k, pool // len(queries)) if self.reranker else k
+        ranked: List[List[Hit]] = []
+        for query in queries:
+            hits = self.candidates_for(query, division, share, timer=timer, sources=sources)
+            if self.reranker and len(hits) > 1:
+                with timed(timer, "rerank"):
+                    hits = self._reranked(query, hits)
+            # Pages are only aggregated after a rerank (__init__ turns it off without a reranker): unreranked,
+            # a chunk only the keyword search found carries its BM25 score (8.4) and the others their cosine
+            # (under 1), so ranking pages by score would throw away the fusion's order.
+            ranked.append(aggregate_pages(hits, self.page_aggregation, k, max_per_page=self.max_chunks_per_page,
+                                          max_per_document=self.max_chunks_per_document))
+        return _interleaved(ranked, k)
 
     def candidates_for(self, question: str, division: Optional[str], pool: int,
                        timer: Optional[StepTimer] = None, sources: Optional[Sequence[str]] = None) -> List[Hit]:
@@ -254,12 +271,18 @@ class Retriever:
         one scale, the ranks are. The cross-encoder's scores are, so the reranked
         pool is ordered across divisions by them, and aggregate_pages takes the k.
 
-        With two or more `parts` (query.split_parts), each part is searched and
+        With two or more `parts` (query.split_parts, or a follow-up and the
+        same question alone, Answerer.search_queries), each part is searched and
         reranked against itself instead of `question`, and the parts' rankings
         are interleaved (first of each part, then second...): one ranking of
-        the whole question puts the first part's pages above the second's. The
-        parts share the `merged` reranked candidates, so the rerank costs what
-        one question's does (5.4 s for 40 on Vercel's CPU).
+        the whole question puts the first part's pages above the second's. Each
+        part gets its own `merged` candidates, so the rerank costs `merged` per
+        part (about 4 s for 40 on Vercel's CPU in Dec 2026, 0.1 s locally). The
+        parts shared one pool until DAR-742: the merged ranking is three
+        divisions' ranks interleaved, so a part's 20 gave each division about
+        7, and the Detail 3-2A page of tmsd-003 (merged rank 24, which the
+        reranker puts 3rd) never reached the reranker, while the Work Zone
+        manual's 345 ft did.
 
         The division filter still runs inside every search: only the listed
         divisions' chunks (and only `sources`' documents, when given) can reach
@@ -267,8 +290,7 @@ class Retriever:
         """
         questions = list(parts) if len(parts) > 1 else [question]
         pool = self.candidates if self.reranker else k
-        # Each part reranks its share of `merged`, but at least its share of the k it must fill.
-        cut = max(-(-k // len(questions)), merged // len(questions)) if self.reranker else k
+        cut = merged if self.reranker else k  # each part reranks its own `merged` best of the divisions' fusion
         with timed(timer, "embed"):
             vectors = [self.embedder.query(q) for q in questions]
         with timed(timer, "search"):

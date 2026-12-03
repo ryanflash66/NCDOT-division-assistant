@@ -283,7 +283,7 @@ ANSWER = "Flaggers wear high-visibility vests [1]."
 class _Retriever:
     reranker = object()  # a reranker, so a refusal with a strong top score is retried
 
-    def retrieve(self, question, division, k=5, candidates=None):
+    def retrieve(self, question, division, k=5, candidates=None, parts=()):
         return []  # the refusal's search of the other divisions finds nothing
 
 

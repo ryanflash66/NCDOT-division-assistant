@@ -367,11 +367,13 @@ class _FakeRetriever:
         self.searched = []
         self.candidates = []
         self.questions = []
+        self.parts = []
 
-    def retrieve(self, question, division, k=5, timer=None, candidates=None, sources=None):
+    def retrieve(self, question, division, k=5, timer=None, candidates=None, sources=None, parts=()):
         self.searched.append(division)
         self.candidates.append(candidates)
         self.questions.append(question)
+        self.parts.append(list(parts))
         source = {"wztc": TMP, "tmsd": TODS}.get(division, UAM)
         # A division a test gives no score to (tmsd, unless named) has nothing relevant.
         return [_hit(10, source=source, division=division, score=self.scores.get(division, -9.0))]
@@ -523,11 +525,13 @@ def test_a_follow_up_is_retrieved_answered_retried_and_suggested_with_its_histor
     result = asyncio.run(answerer.answer(FOLLOW_UP, BY_ID["utilities"], BY_ID["utilities"], hits, time.monotonic() + 40,
                                          history=history))
 
-    assert retriever.questions[0] == f"{BRIDGE} {FOLLOW_UP}"
+    # Searched with its topic and alone (DAR-744), each text reranked on its own.
+    assert retriever.questions[0] == f"{BRIDGE} {FOLLOW_UP}" and retriever.parts[0] == [f"{BRIDGE} {FOLLOW_UP}", FOLLOW_UP]
     assert result.refused and result.retried
     assert len(llm.calls) == 2 and llm.calls[0] == llm.calls[1]  # the retry reuses the prompt, history included
     assert "Earlier question: " + BRIDGE in llm.calls[1][1]["content"]
-    assert retriever.questions[1:] == [f"{BRIDGE} {FOLLOW_UP}"] * 2  # the other divisions are checked on the same topic
+    # The other divisions are checked with the same two texts.
+    assert retriever.questions[1:] == [f"{BRIDGE} {FOLLOW_UP}"] * 2 and retriever.parts[1:] == [retriever.parts[0]] * 2
 
 
 def test_an_uncited_answer_is_not_retried_but_asked_again_for_its_citation():
@@ -624,7 +628,7 @@ def test_answer_times_the_model_call_citations_and_retry_and_names_both_models()
 
 def test_refusal_times_the_search_of_the_other_division_as_suggest():
     class _SlowRetriever(_FakeRetriever):
-        def retrieve(self, question, division, k=5, timer=None, candidates=None, sources=None):
+        def retrieve(self, question, division, k=5, timer=None, candidates=None, sources=None, parts=()):
             time.sleep(0.03)
             return super().retrieve(question, division, k, timer, candidates, sources)
 
@@ -1121,7 +1125,7 @@ class _RankedRetriever(_FakeRetriever):
         self.candidates = pool  # the reranked pool, as Retriever.candidates
         self.ks = []
 
-    def retrieve(self, question, division, k=5, timer=None, candidates=None, sources=None):
+    def retrieve(self, question, division, k=5, timer=None, candidates=None, sources=None, parts=()):
         if division != "utilities":
             return [_hit(10, source=TMP, division=division, score=-9.0)]
         self.ks.append(k)
