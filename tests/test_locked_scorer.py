@@ -395,7 +395,7 @@ class _Hit:
 
 
 class _FakeRetriever:
-    def retrieve(self, question, division, k=5, timer=None, candidates=None, sources=None):
+    def retrieve(self, question, division, k=5, timer=None, candidates=None, sources=None, parts=()):
         return [_Hit(2.0, {"source": TMP, "page": 37, "printed_page": "13"}), _Hit(1.0, {"source": TMP, "page": 1})]
 
 

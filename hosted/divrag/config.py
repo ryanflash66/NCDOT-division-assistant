@@ -34,7 +34,8 @@ LLM_PROVIDER=openai. Everything else has a default suitable for the public demo.
     RERANK_CANDIDATES          vector hits handed to the reranker (default 40; see retrieval.DEFAULT_CANDIDATES)
     TOP_K                       passages given to the model (default 5)
     ALL_DIVISIONS_TOP_K         passages given to the model for an "All divisions" question (default 8, DAR-666)
-    ALL_DIVISIONS_CANDIDATES    of the divisions' merged ranking, how many are reranked (default 40, DAR-666)
+    ALL_DIVISIONS_CANDIDATES    of the divisions' merged ranking, how many are reranked (default 40, DAR-666);
+                                a message asking two or three questions gives each part this many (DAR-742)
     PAGE_AGGREGATION            "off" (default), "max" or "sum": rank the reranked chunks by page before the top k
                                 (see retrieval.aggregate_pages)
     MAX_CHUNKS_PER_PAGE         chunks one page may give to the top k when PAGE_AGGREGATION is on (default 2)

@@ -41,9 +41,12 @@ The asker's own division only shapes the wording (who the answer is for); its
 documents are never searched.
 
 A follow-up question comes with the conversation so far (the page keeps it):
-the search runs on the previous question plus the follow-up, and the prompt
-shows the last turns only to explain what the question refers to. Facts and
-citations still come from the new passages alone.
+the search runs twice, on the previous question plus the follow-up and on the
+follow-up alone, each with half the candidates, and the prompt shows the last
+turns only to explain what the question refers to. Facts and citations still
+come from the new passages alone. (Searched only with the previous question in
+front, a question on a new topic lost its page to that question's words and
+was refused: DAR-744.)
 """
 
 import asyncio
@@ -51,7 +54,7 @@ import logging
 import re
 import time
 from dataclasses import dataclass, field
-from typing import Any, Awaitable, Callable, Dict, List, Optional, Sequence, Tuple
+from typing import Any, Awaitable, Callable, Dict, List, Optional, Sequence, Tuple, Union
 
 from .agreement import SecondOpinion, answer_numbers, second_opinion, second_opinion_models
 from .conflict import Conflict, check as check_conflict, worth_checking
@@ -131,12 +134,14 @@ AGREEMENT_MAX_SECONDS = 20.0
 # it comes after the answer is final, and a slow comparison must not cost the answer.
 CONFLICT_MIN_SECONDS = 8.0
 CONFLICT_MAX_SECONDS = 15.0
+# How much of a part of a multi-part message the part's both-values block repeats (DAR-745).
+CONFLICT_ABOUT_CHARS = 120
 EXCERPT_CHARS = 700
 # The best hits also bring the next chunk of their document (see Retriever.with_following).
 FOLLOWING_FOR_TOP = 2
 # Follow-ups (DAR-619) are understood without an extra model call: the search
-# runs on the previous question plus the follow-up, and the prompt carries the
-# last few turns. The page sends at most this many already; the server keeps
+# runs on the previous question plus the follow-up, and on the follow-up alone
+# (DAR-744, see search_queries), and the prompt carries the last few turns. The page sends at most this many already; the server keeps
 # only these too, whatever arrives. Earlier answers are clipped because they
 # only say what "it" or "that" refers to; the facts come from the new passages.
 HISTORY_TURNS = 3
@@ -301,8 +306,14 @@ class Answer:
     # the page tells the reader to check the cited page.
     backup_model: bool = False
     # The documents behind the answer disagree (conflict.py, DAR-674): the answer text ends with each
-    # value and the recommendation; this is the same for the page.
-    conflict: Optional[Conflict] = None
+    # value and the recommendation; this is the same for the page. One per part of a message that
+    # asks several things (DAR-745), in the parts' order; usually none or one.
+    conflicts: List[Conflict] = field(default_factory=list)
+
+    @property
+    def conflict(self) -> Optional[Conflict]:
+        """The first disagreement (the only one, unless the message asked several things)."""
+        return self.conflicts[0] if self.conflicts else None
 
     def notices(self) -> List[str]:
         """One warning per cited source whose page readings differ (DAR-739); none for a refusal."""
@@ -325,6 +336,7 @@ class Answer:
             "second_opinion": self.second_opinion.as_dict() if self.second_opinion else None,
             "notices": self.notices(),
             "conflict": self.conflict.as_dict() if self.conflict else None,
+            "conflicts": [c.as_dict() for c in self.conflicts],
             "suggest": [{"id": d, "name": BY_ID[d].name} for d in self.suggest],
         }
 
@@ -1025,6 +1037,27 @@ class Answerer:
         previous = _clip(turns[-1].get("question") or "", HISTORY_QUESTION_CHARS) if turns else ""
         return f"{previous} {question}" if previous else question
 
+    def search_queries(self, question: str, target: Division, history: Sequence[Dict[str, str]] = ()) -> List[str]:
+        """The texts to search with; two or more are each searched and reranked on their own and interleaved.
+
+        A message asking two or three things of "All divisions" is searched part
+        by part (query.split_parts, DAR-666); the parts stand alone, since a
+        message asking several things is not a follow-up. One question with a
+        conversation before it is searched twice: with the previous question in
+        front (search_query) and alone (DAR-744). Searched only with the prefix,
+        a question that changes the subject lost its page: "What does TMP stand
+        for?" after any of 21 other Work Zone questions had the TMP definition
+        page out of the top 5 in 21 of 21 (in the top 5, first, asked alone), and
+        the model refused. Searched both ways, a follow-up keeps its topic's best
+        pages and a new question its own; the model, which sees the earlier turns,
+        reads the ones that answer.
+        """
+        parts = split_parts(question) if is_all(target) else [question]
+        if len(parts) > 1:
+            return parts
+        prefixed = self.search_query(question, history)
+        return [prefixed, question] if prefixed != question else [question]
+
     def retrieve(self, question: str, target: Division, timer: Optional[StepTimer] = None,
                  documents: Optional[Sequence[str]] = None, history: Sequence[Dict[str, str]] = ()) -> Passages:
         """The passages for the question from `target`'s documents (only `documents` when given).
@@ -1036,17 +1069,16 @@ class Answerer:
         it read before.
         """
         top_k = self.top_k_for(target)
+        queries = self.search_queries(question, target, history)
+        parts = queries if len(queries) > 1 else ()
         if is_all(target):
-            # Every division searched on its own, merged and reranked once (Retriever.retrieve_across);
-            # a question asking two or three things is searched part by part (query.split_parts).
-            parts = split_parts(question)
+            # Every division searched on its own, merged and reranked once per query (Retriever.retrieve_across).
             ranked = self.retriever.retrieve_across(
-                self.search_query(question, history), [d.id for d in DIVISIONS],
-                k=self._ranked_depth(top_k, self.merged_candidates), timer=timer, merged=self.merged_candidates,
-                sources=documents, parts=[self.search_query(p, history) for p in parts] if len(parts) > 1 else ())
+                queries[0], [d.id for d in DIVISIONS], k=self._ranked_depth(top_k, self.merged_candidates),
+                timer=timer, merged=self.merged_candidates, sources=documents, parts=parts)
         else:
-            ranked = self.retriever.retrieve(self.search_query(question, history), division=target.id,
-                                             k=self._ranked_depth(top_k), timer=timer, sources=documents)
+            ranked = self.retriever.retrieve(queries[0], division=target.id, k=self._ranked_depth(top_k), timer=timer,
+                                             sources=documents, parts=parts)
         first = self.retriever.with_following(ranked[:top_k], top=FOLLOWING_FOR_TOP)
         return Passages(self.retriever.as_passages(self.retriever.with_next_page(first)), more=ranked[top_k:])
 
@@ -1112,9 +1144,12 @@ class Answerer:
         annotated = self.readings.annotate(hits)
         return Passages(annotated, more=hits.more) if isinstance(hits, Passages) else annotated
 
-    def suggest_divisions(self, question: str, target: Division, deadline: Optional[float] = None,
+    def suggest_divisions(self, question: Union[str, Sequence[str]], target: Division, deadline: Optional[float] = None,
                           refused_by: Sequence[str] = ()) -> List[str]:
         """Other divisions whose best passage clears the reranker's relevance bar.
+
+        `question` is the text searched, or the texts a follow-up is searched
+        with (search_queries), each getting its share of the candidates.
 
         `refused_by` are divisions that already refused this question (the page
         sends them after an "Ask … instead"); they are never suggested again.
@@ -1129,6 +1164,7 @@ class Answerer:
         """
         if self.retriever.reranker is None:
             return []
+        queries = [question] if isinstance(question, str) else list(question)
         suggest = []
         for division in DIVISIONS:
             if division.id == target.id or division.id in refused_by:
@@ -1138,8 +1174,8 @@ class Answerer:
                 break
             # All the candidates, not k=1: with PAGE_AGGREGATION=sum or MAX_CHUNKS_PER_DOCUMENT the first hit
             # need not be the best-scoring chunk (DAR-657); the retrieval cost is the same either way.
-            hits = self.retriever.retrieve(question, division=division.id, k=SUGGEST_CANDIDATES,
-                                           candidates=SUGGEST_CANDIDATES)
+            hits = self.retriever.retrieve(queries[0], division=division.id, k=SUGGEST_CANDIDATES,
+                                           candidates=SUGGEST_CANDIDATES, parts=queries if len(queries) > 1 else ())
             if hits and max(h.score for h in hits) >= SUGGEST_THRESHOLD:
                 suggest.append(division.id)
         return suggest
@@ -1281,23 +1317,41 @@ class Answerer:
             return await second_opinion(self.llm.complete, messages, models, first_numbers, asked,
                                         lambda raw: _grade(raw, hits)[0], timeout)
 
-    async def _compare(self, question: str, text: str, hits: List[Hit], asked: str,
-                       deadline: Optional[float], timer: Optional[StepTimer]) -> Optional[Conflict]:
-        """The conflict check (conflict.py), when it is on and worth a call; None otherwise.
+    async def _conflicts(self, question: str, history: Sequence[Dict[str, str]], target: Division, text: str,
+                         hits: List[Hit], asked: str, deadline: Optional[float],
+                         timer: Optional[StepTimer]) -> List[Conflict]:
+        """The conflict check (conflict.py), when it is on and worth a call; the disagreements found, usually none.
 
         Like the second opinion it runs after the answer is final, as its own
         conversation (the question and the passages with their levels), on the
         configured models in order: OpenAI first when it answers.
+
+        A message that asks two or three things (query.split_parts, "All
+        divisions" only) is checked once per part, the parts at the same time so
+        the wait is one call's: asked about the whole message, the model gave
+        each part's answer as a document's value, and a runout length was shown
+        as disagreeing with a sign size (DAR-745). A part's values are only ever
+        compared with each other. Each part's block names the part.
         """
         if not (self.conflict_check and worth_checking(text, hits, asked)
                 and _time_left(deadline, CONFLICT_MIN_SECONDS)):
-            return None
+            return []
         timeout = CONFLICT_MAX_SECONDS
         if deadline is not None:
             timeout = min(timeout, deadline - time.monotonic() - RETRY_MARGIN_SECONDS)
+        every = is_all(target)
+        parts = split_parts(question) if every else [question]
+        context = _numbered(hits, levels=True, divisions=every)
         with timed(timer, "compare"):
-            return await check_conflict(self.llm.complete, question, hits, _numbered(hits, levels=True),
-                                        passage_text, timeout, self.precedence)
+            if len(parts) == 1:
+                found = [await check_conflict(self.llm.complete, _compare_question(question, history), hits, context,
+                                              passage_text, timeout, self.precedence, divisions=every)]
+            else:
+                found = await asyncio.gather(*(
+                    check_conflict(self.llm.complete, part, hits, context, passage_text, timeout, self.precedence,
+                                   divisions=every, about=_clip(part, CONFLICT_ABOUT_CHARS))
+                    for part in parts))
+        return [c for c in found if c is not None]
 
     async def answer(self, question: str, asker: Division, target: Division, hits: List[Hit],
                      deadline: Optional[float] = None, timer: Optional[StepTimer] = None,
@@ -1414,11 +1468,12 @@ class Answerer:
                    if text else None)
         if opinion:
             unverified = list(dict.fromkeys([*unverified, *opinion.disagreed]))
-        conflict = (await self._compare(_compare_question(question, history), text, hits, asked, deadline, timer)
-                    if text and sources else None)
-        if conflict:
-            # The block cites passages by their numbers in `hits`, as the answer does, so both are renumbered together.
-            text, sources = _grade(f"{completion.text.rstrip()}\n\n{conflict.block()}", hits)
+        conflicts = (await self._conflicts(question, history, target, text, hits, asked, deadline, timer)
+                     if text and sources else [])
+        if conflicts:
+            # The blocks cite passages by their numbers in `hits`, as the answer does, so all are renumbered together.
+            blocks = "\n\n".join(c.block() for c in conflicts)
+            text, sources = _grade(f"{completion.text.rstrip()}\n\n{blocks}", hits)
         # The model whose text is shown, not the second opinion's (that one only flags numbers).
         backup = answered_by_backup(self.llm, completion.model)
         if not text and is_all(target):
@@ -1426,11 +1481,11 @@ class Answerer:
                           first_model=first_model, backup_model=backup)
         if not text:
             with timed(timer, "suggest"):
-                # The same text the question was searched with, so a refused follow-up is matched on its topic.
-                suggest = await asyncio.to_thread(self.suggest_divisions, self.search_query(question, history), target,
-                                                  deadline, refused_by)
+                # The same texts the question was searched with, so a refused follow-up is matched on its topic.
+                suggest = await asyncio.to_thread(self.suggest_divisions, self.search_queries(question, target, history),
+                                                  target, deadline, refused_by)
             return Answer(refusal_text(target, suggest), refused=True, model=completion.model, suggest=suggest,
                           retried=retried, first_model=first_model, backup_model=backup)
         return Answer(text, refused=False, sources=sources, model=completion.model, retried=retried,
                       first_model=first_model, uncited=not sources, unverified=unverified, citation_fix=citation_fix,
-                      second_opinion=opinion, backup_model=backup, conflict=conflict)
+                      second_opinion=opinion, backup_model=backup, conflicts=conflicts)

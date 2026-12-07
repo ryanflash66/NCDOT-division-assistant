@@ -178,11 +178,51 @@ def test_each_part_is_reranked_against_itself_and_the_parts_take_turns():
     hits = retriever.retrieve_across("utilities and tmsd", ["wztc", "utilities", "tmsd"], k=4, merged=9,
                                      parts=["a utilities question", "a tmsd question"])
 
-    # Each part reranked its share of the 9 candidates against its own words, not the whole question.
-    assert retriever.reranker.seen == [("a utilities question", 4), ("a tmsd question", 4)]
-    # Each part's best chunk comes first, before either part's second best (here other divisions' chunks,
-    # since each part reranked only its 4 of the merged pool).
+    # Each part reranked its own 9 merged candidates against its own words, not the whole question
+    # (DAR-742: sharing one pool left a part about 7 candidates across three divisions, too few).
+    assert retriever.reranker.seen == [("a utilities question", 9), ("a tmsd question", 9)]
+    # Each part's best chunk comes first, before either part's second best.
     assert [h.chunk["division"] for h in hits[:2]] == ["utilities", "tmsd"] and len(hits) == 4
+
+
+def test_a_single_division_searches_two_parts_with_their_share_of_the_candidates():
+    retriever = Retriever(_index(), _Embedder(), _TopicReranker(), candidates=4, keyword=False, text_only=False)
+
+    hits = retriever.retrieve("q", "wztc", k=2, parts=["a wztc question", "another wztc question"])
+
+    # Each part reranked its half of the 4 candidates against its own words (the rerank costs what one
+    # question's does), and a chunk both parts found is shown once.
+    assert retriever.reranker.seen == [("a wztc question", 2), ("another wztc question", 2)]
+    assert [h.chunk["page"] for h in hits] == [1, 2]
+    retriever.reranker.seen.clear()
+    same = retriever.retrieve("q", "wztc", k=2, parts=["q"])
+    assert retriever.reranker.seen == [("q", 4)] and [h.chunk for h in same] == [h.chunk for h in retriever.retrieve("q", "wztc", k=2)]
+
+
+def test_a_question_with_a_conversation_before_it_is_searched_with_its_topic_and_alone():
+    # DAR-744: searched only as "<previous question> <question>", a question that changes the subject
+    # lost its page to the previous question's words and was refused.
+    answerer = Answerer(_retriever(candidates=4), llm=None, top_k=2, all_top_k=4, merged_candidates=8,
+                        retry_min_score=None)
+    history = [{"question": "What is the cone rule?", "answer": "Seventy percent in the base [1]."}]
+    two = "Which utilities chunk comes first in the index? Also: which tmsd chunk comes first in the index?"
+
+    assert answerer.search_queries("What about drums?", BY_ID["wztc"]) == ["What about drums?"]
+    assert answerer.search_queries("What about drums?", BY_ID["wztc"], history) == [
+        "What is the cone rule? What about drums?", "What about drums?"]
+    assert answerer.search_queries("What about drums?", ALL, history) == [
+        "What is the cone rule? What about drums?", "What about drums?"]
+    # A message asking two things is not a follow-up: its parts are searched as they are.
+    assert answerer.search_queries(two, ALL, history) == [
+        "Which utilities chunk comes first in the index?", "which tmsd chunk comes first in the index?"]
+    assert answerer.search_queries(two, BY_ID["wztc"], history) == [f"What is the cone rule? {two}", two]
+
+    hits = answerer.retrieve("What about drums?", BY_ID["wztc"], history=history)
+    # Two candidates per text: the rerank costs what one search's did.
+    assert answerer.retriever.reranker.seen == [2, 2] and hits
+    answerer.retriever.reranker.seen.clear()
+    answerer.retrieve("What about drums?", ALL, history=history)
+    assert answerer.retriever.reranker.seen == [8, 8]  # each part of a merged search gets the whole pool
 
 
 def test_one_part_searches_the_question_as_before():

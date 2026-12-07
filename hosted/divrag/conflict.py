@@ -26,6 +26,15 @@ Only answers with numbers are checked: "different values for the same thing"
 is what the ticket asks for, and a call on every answer would double the cost
 of the many answers whose passages span documents. A disagreement about a
 requirement in words is not caught.
+
+An "All divisions" question (DAR-666) is checked with `divisions`: each value
+is labelled with its document's division as well as its level, since two
+divisions' manuals can give different numbers for one case (DAR-742: the Work
+Zone TMP manual's 345 ft runout against Traffic Management's 330 ft). A message
+asking two or three things (query.split_parts) is checked part by part
+(answer.Answerer._conflicts): asked about the whole message, the model listed
+each part's answer as a value and the two were shown as a disagreement
+(DAR-745: a 345 ft runout length against a 30 x 30 x 30 in sign size).
 """
 
 import asyncio
@@ -36,7 +45,7 @@ from dataclasses import dataclass
 from typing import Any, Awaitable, Callable, Dict, List, Optional, Sequence
 
 from .agreement import answer_numbers, disagreeing
-from .divisions import document_for
+from .divisions import BY_ID, document_for
 from .index_file import Hit
 from .register import REGISTER, Register
 from .verify import unverified_numbers
@@ -79,6 +88,13 @@ class Value:
     title: str
     level: Optional[str]
     level_label: Optional[str]
+    division: Optional[str] = None  # the document's division, when the check labels divisions (DAR-742)
+    division_label: Optional[str] = None
+
+    def who(self) -> str:
+        """The document as the block names it: "Work Zone Traffic Control · Division, <title>"."""
+        who = f"{self.level_label}, {self.title}" if self.level_label else self.title
+        return f"{self.division_label} · {who}" if self.division_label else who
 
 
 @dataclass
@@ -87,40 +103,53 @@ class Conflict:
     recommendation: str
     by: str = "model"  # "model": the model's judgment; "precedence": DOCUMENT_PRECEDENCE
     model: Optional[str] = None  # the model that compared the passages
+    about: Optional[str] = None  # the part of a multi-part message this disagreement is about (DAR-745)
 
     def block(self) -> str:
         """The lines added after the answer, citing passages by their numbers in the answer's passages."""
-        lines = ["**The documents give different values:**"]
+        lines = [f"**The documents give different values for \"{self.about}\":**" if self.about
+                 else "**The documents give different values:**"]
         for v in self.values:
-            who = f"{v.level_label}, {v.title}" if v.level_label else v.title
-            lines.append(f"- {who}: {v.value} [{v.n}]")
+            lines.append(f"- {v.who()}: {v.value} [{v.n}]")
         label = ("**Recommendation** (from the configured document precedence, not a reading of the passages):"
                  if self.by == "precedence" else "**Recommendation** (the assistant's judgment, not an NCDOT rule):")
         return "\n".join(lines) + f"\n\n{label} {self.recommendation}"
 
     def as_dict(self) -> Dict[str, Any]:
         return {
-            "values": [{"value": v.value, "title": v.title, "level": v.level, "level_label": v.level_label}
+            "values": [{"value": v.value, "title": v.title, "level": v.level, "level_label": v.level_label,
+                        "division": v.division, "division_label": v.division_label}
                        for v in self.values],
             "recommendation": self.recommendation,
             "by": self.by,
             "model": self.model,
+            "about": self.about,
         }
 
 
-def documents(hits: Sequence[Hit]) -> str:
-    """The passages' documents, by level and title, in order of first passage: what the prompt asks about one by one."""
-    seen: List[str] = []
+def _division_label(chunk: Dict) -> Optional[str]:
+    owner = BY_ID.get(chunk.get("division") or "")
+    return owner.name if owner else None
+
+
+def documents(hits: Sequence[Hit], divisions: bool = False) -> str:
+    """The passages' documents, by level and title, in order of first passage: what the prompt asks about one by one.
+
+    `divisions` names each document's division first (an "All divisions" question).
+    """
+    seen: Dict[str, Dict] = {}
     for hit in hits:
         file = hit.chunk.get("source") or ""
         if file and file not in seen:
-            seen.append(file)
+            seen[file] = hit.chunk
     out = []
-    for file in seen:
+    for file, chunk in seen.items():
         document = document_for(file)
         entry = REGISTER.entry(file)
         title = document.title if document else file
-        out.append(f"{REGISTER.label(entry.level)} · {title}" if entry else title)
+        name = f"{REGISTER.label(entry.level)} · {title}" if entry else title
+        division = _division_label(chunk) if divisions else None
+        out.append(f"{division} · {name}" if division else name)
     return "; ".join(out)
 
 
@@ -131,7 +160,7 @@ def worth_checking(text: str, hits: Sequence[Hit], asked: str) -> bool:
 
 
 def _values(raw: Any, hits: Sequence[Hit], passage_text: Callable[[Dict], str],
-            register: Register) -> List[Value]:
+            register: Register, divisions: bool = False) -> List[Value]:
     """The reply's values that hold up: a real passage, a short value that is in that passage, one per document."""
     values: List[Value] = []
     seen_files = set()
@@ -155,7 +184,9 @@ def _values(raw: Any, hits: Sequence[Hit], passage_text: Callable[[Dict], str],
         entry = register.entry(file)
         level = entry.level if entry else None
         values.append(Value(n=n, value=value, file=file, title=document.title if document else file,
-                            level=level, level_label=register.label(level)))
+                            level=level, level_label=register.label(level),
+                            division=chunk.get("division") if divisions else None,
+                            division_label=_division_label(chunk) if divisions else None))
         seen_files.add(file)
     return values
 
@@ -197,7 +228,7 @@ def _salvage(text: str) -> Optional[Dict[str, Any]]:
 
 
 def parse(reply: str, hits: Sequence[Hit], passage_text: Callable[[Dict], str],
-          register: Register = REGISTER) -> Optional[Conflict]:
+          register: Register = REGISTER, divisions: bool = False) -> Optional[Conflict]:
     """The disagreement in the model's reply, or None when there is none that holds up."""
     text = (reply or "").strip()
     if not text or text.startswith(NO_CONFLICT):
@@ -212,7 +243,7 @@ def parse(reply: str, hits: Sequence[Hit], passage_text: Callable[[Dict], str],
     if data is None:
         log.info("conflict check: unreadable reply; no disagreement shown")
         return None
-    values = _values(data.get("values"), hits, passage_text, register)
+    values = _values(data.get("values"), hits, passage_text, register, divisions)
     if len({v.file for v in values}) < 2 or not _differ(values):
         return None
     recommendation = " ".join(str(data.get("recommendation") or "").split())
@@ -244,29 +275,33 @@ def by_precedence(conflict: Conflict, precedence: Sequence[str], register: Regis
     v = winners[0]
     text = f"follow the {v.level_label} document, {v.title}: {v.value} [{v.n}]. The order is {order}."
     return Conflict(values=conflict.values, recommendation=text[0].upper() + text[1:], by="precedence",
-                    model=conflict.model)
+                    model=conflict.model, about=conflict.about)
 
 
 async def check(complete: Complete, question: str, hits: Sequence[Hit], context: str,
                 passage_text: Callable[[Dict], str], timeout: Optional[float],
-                precedence: Sequence[str] = (), register: Register = REGISTER) -> Optional[Conflict]:
+                precedence: Sequence[str] = (), register: Register = REGISTER, divisions: bool = False,
+                about: Optional[str] = None) -> Optional[Conflict]:
     """Ask the model for each document's value; the checked disagreement, or None (also when the call fails).
 
-    `context` is the passages as numbered in the answer, with their levels.
+    `context` is the passages as numbered in the answer, with their levels (and
+    divisions, when `divisions` labels them). `about` names the part of a
+    multi-part message the check is for; the block repeats it.
     """
     messages = [
         {"role": "system", "content": CONFLICT_SYSTEM},
         {"role": "user", "content": CONFLICT_PROMPT.format(question=question, context=context,
-                                                            documents=documents(hits))},
+                                                            documents=documents(hits, divisions))},
     ]
     try:
         reply = await asyncio.wait_for(complete(messages), timeout=timeout)
     except Exception as exc:  # noqa: BLE001  a failed check costs the check, never the answer
         log.warning("conflict check failed (%s); answering without it", exc.__class__.__name__)
         return None
-    conflict = parse(reply.text, hits, passage_text, register)
+    conflict = parse(reply.text, hits, passage_text, register, divisions)
     if conflict is None:
         return None
     conflict.model = reply.model
+    conflict.about = about
     log.info("conflict check by %s: %d documents disagree", reply.model, len(conflict.values))
     return by_precedence(conflict, precedence, register)

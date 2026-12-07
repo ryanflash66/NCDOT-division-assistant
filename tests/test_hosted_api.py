@@ -43,12 +43,14 @@ class _FakeRetriever:
         self.divisions = []
         self.sources = []
         self.questions = []
+        self.parts = []
         self.printed_page = None  # set to the number printed on the hit's page (DAR-654)
 
-    def retrieve(self, question, division, k=5, timer=None, candidates=None, sources=None):
+    def retrieve(self, question, division, k=5, timer=None, candidates=None, sources=None, parts=()):
         self.divisions.append(division)
         self.sources.append(sources)
         self.questions.append(question)
+        self.parts.append(list(parts))
         if timer is not None:
             with timer.step("embed"):
                 pass
@@ -335,6 +337,8 @@ def test_a_follow_ups_history_reaches_the_search_and_the_prompt(api):
 
     assert response.status_code == 200 and response.json()["refused"] is False
     assert retriever.questions == ["Earlier question 5? And within 5 feet of the lane?"]
+    # Searched with the previous question and alone (DAR-744).
+    assert retriever.parts == [["Earlier question 5? And within 5 feet of the lane?", "And within 5 feet of the lane?"]]
     user = llm.messages[1]["content"]
     # Five turns arrived; only the last three are used.
     assert [n for n in range(1, 6) if f"Earlier question {n}?" in user] == [3, 4, 5]
@@ -347,7 +351,7 @@ def test_a_question_without_history_is_searched_as_asked(api):
 
     _ask(client, "When is a lane closure required?")
 
-    assert retriever.questions == ["When is a lane closure required?"]
+    assert retriever.questions == ["When is a lane closure required?"] and retriever.parts == [[]]
     assert "Earlier" not in llm.messages[1]["content"]
 
 

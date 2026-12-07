@@ -153,7 +153,7 @@ class _Stream:
 class _Retriever:
     reranker = object()
 
-    def retrieve(self, question, division, k=5, candidates=None):
+    def retrieve(self, question, division, k=5, candidates=None, parts=()):
         return []  # a refusal's search for another division finds nothing
 
 

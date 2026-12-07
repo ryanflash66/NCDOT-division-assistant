@@ -9,7 +9,7 @@ sys.path.insert(0, str(Path(__file__).resolve().parent.parent / "hosted"))
 
 from divrag import conflict as conflict_module  # noqa: E402
 from divrag.answer import Answerer, _compare_question, _numbered, passage_text  # noqa: E402
-from divrag.divisions import BY_ID  # noqa: E402
+from divrag.divisions import ALL, BY_ID  # noqa: E402
 from divrag.index_file import Hit  # noqa: E402
 from divrag.llm import Completion, LLMError  # noqa: E402
 
@@ -55,11 +55,90 @@ class _Retriever:
     reranker = None
 
 
-def _ask(replies, hits=None, **options):
+def _ask(replies, hits=None, question=QUESTION, target=BY_ID["wztc"], **options):
     llm = _LLM(replies)
     answerer = Answerer(_Retriever(), llm, retry_min_score=None, conflict_check=True, **options)
-    result = asyncio.run(answerer.answer(QUESTION, BY_ID["wztc"], BY_ID["wztc"], hits or _hits()))
+    result = asyncio.run(answerer.answer(question, BY_ID["wztc"], target, hits or _hits()))
     return result, llm
+
+
+GUARDRAIL = "03. Guardrail, Barriers and Attenuators.pdf"
+YIELD_PART = "What minimum size does MUTCD Table 6G-1 list for a Yield (R1-2) sign?"
+RUNOUT_PART = "In Detail 3-2A, what runout length LR applies at 60 mph with an ADT of 800 to 2,000?"
+
+
+def _all_hits():
+    """Passages of two divisions giving different runout lengths, and a sign size (an "All divisions" question)."""
+    return [
+        Hit(1.0, {"text": "Table 6G-1. Yield (R1-2) sign, minimum size 30 x 30 x 30 in.", "source": MUTCD, "page": 70,
+                  "section": None, "division": "wztc"}),
+        Hit(0.9, {"text": "Run-out length LR: 60 mph, 800-2000 vpd: 345 ft.", "source": TMP, "page": 53, "section": None,
+                  "division": "wztc"}),
+        Hit(0.8, {"text": "Detail 3-2A. Design speed 60 mph, ADT 800-2000: LR 330 ft.", "source": GUARDRAIL, "page": 10,
+                  "section": None, "division": "tmsd"}),
+        Hit(0.7, {"text": "Yield (R1-2) signs in NCDOT work zones: 36 x 36 x 36 in.", "source": TMP, "page": 60,
+                  "section": None, "division": "wztc"}),
+    ]
+
+
+def test_an_all_divisions_disagreement_names_each_documents_division_with_its_level():
+    # DAR-742: two divisions' manuals give different numbers for one case; the reader must see whose each is.
+    first = "The runout length at 60 mph with 800 to 2,000 ADT is 345 ft [2]."
+    result, llm = _ask([first, _reply([(2, "345 ft"), (3, "330 ft")], "Follow Traffic Management's Detail 3-2A [3].")],
+                       hits=_all_hits(), question=RUNOUT_PART, target=ALL)
+
+    prompt = llm.calls[1][-1]["content"]
+    assert "[2] (Work Zone Traffic Control · Division · Work Zone Traffic Control Design Manual" in prompt
+    assert "[3] (Transportation Mobility and Safety · State · NCDOT Roadway Design Manual Part I, Chapter 3" in prompt
+    assert ("Documents in these passages: Work Zone Traffic Control · Federal · MUTCD 11th Edition (December 2023), "
+            "Part 6: Temporary Traffic Control; Work Zone Traffic Control · Division · Work Zone Traffic Control Design "
+            "Manual (TMP Design Manual); Transportation Mobility and Safety · State · NCDOT Roadway Design Manual") in prompt
+    text = result.answer
+    assert "- Work Zone Traffic Control · Division, Work Zone Traffic Control Design Manual (TMP Design Manual): 345 ft [" in text
+    assert "- Transportation Mobility and Safety · State, NCDOT Roadway Design Manual Part I, Chapter 3: Guardrail, Barriers and Attenuators: 330 ft [" in text
+    values = result.as_dict()["conflict"]["values"]
+    assert [(v["division"], v["division_label"], v["value"]) for v in values] == [
+        ("wztc", "Work Zone Traffic Control", "345 ft"), ("tmsd", "Transportation Mobility and Safety", "330 ft")]
+    # A single division's answer names no division (unchanged).
+    result, _ = _ask([FIRST, _reply([(1, "425 ft"), (2, "240 ft")])])
+    assert "- Federal, MUTCD" in result.answer and "·" not in result.answer
+
+
+def test_a_message_asking_two_things_is_checked_part_by_part_and_its_parts_are_never_compared():
+    # DAR-745: checked as one question, the model listed the sign size and the runout length as two documents'
+    # values for one thing, and the answer showed "345 ft" against "30 x 30 x 30 inches" as a disagreement.
+    first = "The Yield sign's minimum size is 30 x 30 x 30 in [1]. The runout length is 345 ft [2]."
+    no_values = json.dumps({"values": [{"document": "a", "passage": None, "value": None}], "recommendation": ""})
+    result, llm = _ask([first, no_values, _reply([(2, "345 ft"), (3, "330 ft")], "Follow Detail 3-2A [3].")],
+                       hits=_all_hits(), question=f"{YIELD_PART} Also: {RUNOUT_PART}", target=ALL)
+
+    # One check per part, each asked about its own part only.
+    assert len(llm.calls) == 3
+    assert f"Question: {YIELD_PART}\n" in llm.calls[1][-1]["content"]
+    assert f"Question: {RUNOUT_PART}\n" in llm.calls[2][-1]["content"]
+    text = result.answer
+    assert text.count("The documents give different values") == 1
+    assert f'**The documents give different values for "{RUNOUT_PART}":**' in text
+    assert "345 ft [2]" in text and "330 ft [3]" in text and "30 x 30 x 30" not in text.split("different values")[1]
+    payload = result.as_dict()
+    assert len(payload["conflicts"]) == 1 and payload["conflict"]["about"] == RUNOUT_PART
+
+    # Both parts disagreeing gives one block per part, in the parts' order; no disagreement gives none.
+    result, llm = _ask([first, _reply([(1, "30 x 30 x 30 in"), (4, "36 x 36 x 36 in")]),
+                        _reply([(2, "345 ft"), (3, "330 ft")])], hits=_all_hits(),
+                       question=f"{YIELD_PART} Also: {RUNOUT_PART}", target=ALL)
+    blocks = result.answer.split("**The documents give different values for ")[1:]
+    assert [b.split('"')[1] for b in blocks] == [YIELD_PART, RUNOUT_PART]
+    assert [c.about for c in result.conflicts] == [YIELD_PART, RUNOUT_PART]
+    result, llm = _ask([first, "NO_CONFLICT", "NO_CONFLICT"], hits=_all_hits(),
+                       question=f"{YIELD_PART} Also: {RUNOUT_PART}", target=ALL)
+    assert result.conflicts == [] and "different values" not in result.answer and len(llm.calls) == 3
+
+
+def test_a_one_part_all_divisions_question_is_checked_once_as_before():
+    first = "The runout length at 60 mph with 800 to 2,000 ADT is 345 ft [2]."
+    result, llm = _ask([first, "NO_CONFLICT"], hits=_all_hits(), question=RUNOUT_PART, target=ALL)
+    assert len(llm.calls) == 2 and result.conflicts == [] and result.as_dict()["conflicts"] == []
 
 
 def test_two_documents_that_disagree_are_both_named_with_level_value_and_citation():
