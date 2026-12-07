@@ -1,0 +1,277 @@
+{
+ "meta": {
+  "label": "dar742-x11-x01",
+  "commit": "e4b09f2",
+  "at": "2026-12-07T19:26:13+00:00",
+  "models": [
+   "nvidia/nemotron-3-ultra-550b-a55b:free",
+   "nvidia/nemotron-3.5-super-vl:free",
+   "google/gemma-4-31b-it:free"
+  ],
+  "answer_config": "openrouter.ai:nvidia/nemotron-3-ultra-550b-a55b:free+nvidia/nemotron-3.5-super-vl:free+google/gemma-4-31b-it:free#k5#all8-40",
+  "top_k": 5,
+  "all_divisions_top_k": 8,
+  "all_divisions_candidates": 40,
+  "cost_model": "gpt-6.1-terra (1.0, 5.0)",
+  "asked": 2,
+  "of": 2,
+  "site": null,
+  "site_health": null,
+  "site_spend_usd": null,
+  "site_asked": 0
+ },
+ "summary": {
+  "pair": {
+   "n": 2,
+   "both_value_ok": {
+    "k": 1,
+    "n": 2
+   },
+   "both_strict_ok": {
+    "k": 1,
+    "n": 2
+   },
+   "one_value_ok": {
+    "k": 1,
+    "n": 2
+   },
+   "refused": {
+    "k": 0,
+    "n": 2
+   },
+   "parts_value_ok": {
+    "k": 3,
+    "n": 4
+   },
+   "parts_in_passages": {
+    "k": 3,
+    "n": 4
+   },
+   "cited_two_divisions": {
+    "k": 2,
+    "n": 2
+   }
+  },
+  "single_own": {
+   "n": 0,
+   "refused": {
+    "k": 0,
+    "n": 0
+   },
+   "value_ok": {
+    "k": 0,
+    "n": 0
+   },
+   "strict_ok": {
+    "k": 0,
+    "n": 0
+   },
+   "critical": {
+    "k": 0,
+    "n": 0
+   },
+   "over_refusal": {
+    "k": 0,
+    "n": 0
+   },
+   "in_passages": {
+    "k": 0,
+    "n": 0
+   }
+  },
+  "single_all": {
+   "n": 0,
+   "refused": {
+    "k": 0,
+    "n": 0
+   },
+   "value_ok": {
+    "k": 0,
+    "n": 0
+   },
+   "strict_ok": {
+    "k": 0,
+    "n": 0
+   },
+   "critical": {
+    "k": 0,
+    "n": 0
+   },
+   "over_refusal": {
+    "k": 0,
+    "n": 0
+   },
+   "in_passages": {
+    "k": 0,
+    "n": 0
+   }
+  },
+  "refuse_own": {
+   "n": 0,
+   "refused": {
+    "k": 0,
+    "n": 0
+   },
+   "false_answer": {
+    "k": 0,
+    "n": 0
+   }
+  },
+  "refuse_all": {
+   "n": 0,
+   "refused": {
+    "k": 0,
+    "n": 0
+   },
+   "false_answer": {
+    "k": 0,
+    "n": 0
+   }
+  },
+  "time_cost_own": {
+   "n": 0,
+   "total_s_mean": null,
+   "total_s_median": null,
+   "retrieval_s_mean": null,
+   "rerank_s_mean": null,
+   "passages_mean": null,
+   "calls_mean": null,
+   "input_tokens_mean": null,
+   "output_tokens_mean": null,
+   "openai_usd_per_question": null
+  },
+  "time_cost_all": {
+   "n": 2,
+   "total_s_mean": 14.3,
+   "total_s_median": 14.3,
+   "retrieval_s_mean": 0.6,
+   "rerank_s_mean": 0.5,
+   "passages_mean": 7,
+   "calls_mean": 3,
+   "input_tokens_mean": 16383.5,
+   "output_tokens_mean": 573,
+   "openai_usd_per_question": 0.01925
+  }
+ },
+ "rows": [
+  {
+   "id": "x-01",
+   "group": "pair",
+   "target": "all",
+   "error": null,
+   "ms": {
+    "model_load": 0,
+    "embed": 12,
+    "search": 13,
+    "rerank": 586,
+    "llm": 3505,
+    "citations": 1,
+    "retry": 0,
+    "recite": 0,
+    "recheck": 0,
+    "agree": 0,
+    "compare": 6346,
+    "suggest": 0,
+    "retrieval": 611,
+    "total": 10468
+   },
+   "calls": 3,
+   "tokens": [
+    19737,
+    598
+   ],
+   "passages": 8,
+   "passage_divisions": [
+    "tmsd",
+    "utilities",
+    "wztc"
+   ],
+   "refused": false,
+   "uncited": false,
+   "answer": "The documents do not specify what share of a traffic cone's weight must be in its base. The MUTCD guidance only states that ballast should be kept to the minimum amount needed and that cones may be doubled up or have weighted bases or sandbag rings added for stability [1]. For abandoning a pipe in NCDOT right of way, the pipe must be filled with grout or flowable fill to at least 90 percent full, or completely full when on railroad right of way [2].",
+   "cited_divisions": [
+    "utilities",
+    "wztc"
+   ],
+   "parts": [
+    {
+     "id": "wztc-037",
+     "division": "wztc",
+     "value_ok": false,
+     "cited_ok": false,
+     "in_passages": false
+    },
+    {
+     "id": "utilities-026",
+     "division": "utilities",
+     "value_ok": true,
+     "cited_ok": true,
+     "in_passages": true
+    }
+   ],
+   "both_value_ok": false,
+   "both_strict_ok": false,
+   "one_value_ok": true
+  },
+  {
+   "id": "x-11",
+   "group": "pair",
+   "target": "all",
+   "error": null,
+   "ms": {
+    "model_load": 0,
+    "embed": 10,
+    "search": 11,
+    "rerank": 488,
+    "llm": 3075,
+    "citations": 1,
+    "retry": 0,
+    "recite": 0,
+    "recheck": 0,
+    "agree": 0,
+    "compare": 14463,
+    "suggest": 0,
+    "retrieval": 509,
+    "total": 18060
+   },
+   "calls": 3,
+   "tokens": [
+    13030,
+    548
+   ],
+   "passages": 6,
+   "passage_divisions": [
+    "tmsd",
+    "utilities",
+    "wztc"
+   ],
+   "refused": false,
+   "uncited": false,
+   "answer": "Per the Utilities Accommodation Manual, when guardrail post spacing is reduced to 3 ft 1.5 in., a light pole may be placed 3 ft 6 in. behind the face of the guardrail [1]. In the Roadway Design Manual Detail 3‑2A, the runout length LR for a design speed of 60 mph and an ADT of 800–2,000 is 330 ft [2].\n\n**The documents give different values for \"When guardrail post spacing is reduced to 3 feet 1.5 inches, how far behind the face of the guardrail may a light pole …\":**\n- Utilities · State, Utilities Accommodation Manual, Version 2.0 (July 2022): 3 feet 6 inches [1]\n- Utilities · Federal, Highway/Utility Guide (FHWA-SA-93-049, June 1993): 3.5 feet [3]\n\n**Recommendation** (the assistant's judgment, not an NCDOT rule): Follow the Utilities Accommodation Manual (UAM) value of 3 feet 6 inches because the question specifically asks for the UAM requirement, and passage [1] from the UAM Version 2.0 (July 2022) directly states this distance for reduced guardrail post spacing of 3 feet 1.5 inches. The federal Highway/Utility Guide value of 3.5 feet is from a 1993 document and provides a general minimum, while the UAM is the current North Carolina state manual governing utility accommodations.\n\n**The documents give different values for \"In Detail 3-2A, what runout length LR applies at 60 mph with an ADT of 800 to 2,000?\":**\n- Work Zone Traffic Control · Division, Work Zone Traffic Control Design Manual (TMP Design Manual): 345 ft [4]\n- Transportation Mobility and Safety · State, NCDOT Roadway Design Manual Part I, Chapter 3: Guardrail, Barriers and Attenuators: 330 ft [2]\n\n**Recommendation** (the assistant's judgment, not an NCDOT rule): The NCDOT Roadway Design Manual Part I, Chapter 3 (Detail 3-2A) is the authoritative source for guardrail placement design on NCDOT projects and specifies LR = 330 ft for 60 mph with ADT 800-2,000 [2]. The Work Zone Traffic Control Design Manual gives a different value (345 ft) for runout length in work zone barrier design [4]; however, the question explicitly asks for the value in Detail 3-2A, which is found in the Roadway Design Manual.",
+   "cited_divisions": [
+    "tmsd",
+    "utilities",
+    "wztc"
+   ],
+   "parts": [
+    {
+     "id": "utilities-019",
+     "division": "utilities",
+     "value_ok": true,
+     "cited_ok": true,
+     "in_passages": true
+    },
+    {
+     "id": "tmsd-003",
+     "division": "tmsd",
+     "value_ok": true,
+     "cited_ok": true,
+     "in_passages": true
+    }
+   ],
+   "both_value_ok": true,
+   "both_strict_ok": true,
+   "one_value_ok": false
+  }
+ ]
+}

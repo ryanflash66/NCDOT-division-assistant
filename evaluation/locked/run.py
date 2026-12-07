@@ -86,6 +86,10 @@ class Runtime:
         # The app's own retriever settings (keyword field, fusion, page aggregation), so the set scores what ships.
         self.retriever = Retriever(self.index, embedder, reranker, **settings.retriever_options())
         self.retriever.warm_up()
+        # The image readings of picture pages (DAR-739), as the site gives them to the model: without them a
+        # scanned page is only its OCR text, and Detail 3-2A's table (an image) was unreadable (DAR-742).
+        from divrag.readings import load as load_readings
+        self.readings = load_readings(settings.index_dir) if settings.page_readings else None
 
     def answerer(self, llm):
         from divrag.answer import Answerer
@@ -94,7 +98,8 @@ class Runtime:
         return Answerer(self.retriever, llm, top_k=s.top_k, retry_min_score=s.retry_min_score if s.retry_on_refusal else None,
                         retry_min_seconds=s.retry_min_seconds, number_agreement=s.number_agreement,
                         row_guard=s.row_guard, conflict_check=s.conflict_check, precedence=s.document_precedence,
-                        all_top_k=s.all_divisions_top_k, merged_candidates=s.all_divisions_candidates)
+                        all_top_k=s.all_divisions_top_k, merged_candidates=s.all_divisions_candidates,
+                        readings=self.readings)
 
     def retrieval(self, item: Dict[str, Any]) -> Dict[str, Any]:
         """The top-k ranking the answer is built from (Answerer.retrieve's first step, before the following chunks)."""
