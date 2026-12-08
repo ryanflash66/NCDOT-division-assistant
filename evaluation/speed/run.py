@@ -104,7 +104,9 @@ def run(sites: Dict[str, str], out: Path, label: str, cold: bool) -> None:
 
 def summary(out: Path, skip_cold: bool = True) -> None:
     """Median total and rerank per site over warm answers, and the per-question medians."""
-    rows = [r for r in json.loads(out.read_text()) if r.get("timing_ms") and r.get("status") == 200]
+    saved = json.loads(out.read_text())
+    saved = saved["results"] if isinstance(saved, dict) else saved  # a saved report wraps them with its sites
+    rows = [r for r in saved if r.get("timing_ms") and r.get("status") == 200]
     warm = [r for r in rows if not (skip_cold and (r["id"] == "cold" or (r["timing_ms"].get("model_load") or 0) > 100))]
     for site in sorted({r["site"] for r in warm}):
         mine = [r for r in warm if r["site"] == site]
