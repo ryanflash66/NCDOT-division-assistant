@@ -116,9 +116,11 @@ PR #42 (citation fix) was measured on the tuning split only: see D15.
 ## D3. Page images in the Sources panel (DAR-654)
 
 - **Question:** Should the reader see the cited page as an image?
-- **Chose:** built it, but switched it on only with `RENDER_PAGES=1`. It is off in production.
-- **Why off:** the rendered pages add to the Vercel bundle, which has a 500 MB limit and was about 340 MB before this work.
-- **Open:** DAR-665.
+- **Chose:** built it behind `RENDER_PAGES=1`, first off in production, then switched on in production on Dec 14 (DAR-665).
+- **Why it was off:** the rendered pages could have added to the Vercel function bundle, which has a 500 MB limit and was about 340 MB before this work.
+- **Why it fits:** the images are static files served from the CDN, outside the function. The `RENDER_PAGES=1` preview build kept the function at 135.21 MB, the same as production. 5,797 citable pages make 247.5 MB of images.
+- **Cost:** each production build downloads the 58 PDFs and renders the pages, so it takes about 4 minutes instead of 21 s.
+- **Cache:** `/pages/` images are cached for a week. The URLs are not content-hashed (`<division>/<document>/<page>.jpg`), so a re-rendered page can stay stale in a browser for up to that week.
 
 ## D4. How tables are written into the index (DAR-655)
 

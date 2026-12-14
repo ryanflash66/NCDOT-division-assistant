@@ -44,3 +44,14 @@ def test_the_report_only_policy_allows_the_react_pages_inline_script():
         assert f"'sha256-{digest}'" in policy
     assert "'unsafe-eval'" not in policy
     assert "connect-src 'self'" in policy
+
+
+def test_page_images_are_cached_for_a_week():
+    # DAR-665: page images are static files that only change when the build re-renders
+    # a document. Their URLs aren't content-hashed, so no "immutable": a week bounds
+    # how long a browser can show an old render after a new edition of a PDF.
+    config = json.loads((HOSTED / "vercel.json").read_text(encoding="utf-8"))
+    pages = [rule for rule in config["headers"] if rule["source"] == "/pages/(.*)"]
+    assert len(pages) == 1
+    headers = {h["key"]: h["value"] for h in pages[0]["headers"]}
+    assert headers == {"Cache-Control": "public, max-age=604800"}
