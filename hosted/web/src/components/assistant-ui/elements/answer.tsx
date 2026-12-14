@@ -7,6 +7,7 @@ import { askableById, useApp } from "@/state";
 import type { AnswerMetadata, AnswerPayload } from "@/types";
 import {
   backupNotice,
+  checkNotice,
   checkedText,
   CITE_PREFIX,
   disputedText,
@@ -108,6 +109,29 @@ function Refusal({ text, payload }: { text: string; payload: AnswerPayload }) {
         </div>
       )}
     </div>
+  );
+}
+
+/**
+ * Above a finished answer: the answer check's notice (DAR-748) when the judge could not confirm it
+ * against the cited pages, or a quieter "not double-checked" line when the check could not run.
+ * The answer and its citations stay as they are.
+ */
+export function AnswerCheck() {
+  const payload = usePayload();
+  const shown = payload ? checkNotice(payload) : null;
+  if (!shown) return null;
+  if (shown.kind === "unchecked") {
+    return <p className="aui-not-checked text-muted-foreground mb-1.5 text-xs">{shown.text}</p>;
+  }
+  return (
+    <p
+      role="alert"
+      className="aui-check-flag mb-2 rounded-md border border-amber-300 bg-amber-50 px-2.5 py-2 text-sm dark:border-amber-800 dark:bg-amber-950/40"
+    >
+      <strong>Please verify against the manual.</strong> {shown.text}
+      {shown.reason && <span className="text-muted-foreground mt-1 block text-xs">What the check found: {shown.reason}</span>}
+    </p>
   );
 }
 

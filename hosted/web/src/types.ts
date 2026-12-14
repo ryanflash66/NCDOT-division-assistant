@@ -121,6 +121,23 @@ export type AnswerPayload = {
    * readings, and "check the page". Absent in answers saved before it.
    */
   notices?: string[];
+  /**
+   * The answer check (DAR-748, ANSWER_JUDGE): a judge model read the answer with the passages it
+   * cites. `flagged` means it could not confirm the answer with enough confidence; `checked` false
+   * means the check could not run. Null when the setting is off or for a refusal; absent in answers
+   * saved before it.
+   */
+  check?: {
+    checked: boolean;
+    verdict: "supported" | "partially_supported" | "not_supported" | null;
+    confidence: number | null;
+    reason: string;
+    unsupported_claims: string[];
+    flagged: boolean;
+    notice: string | null;
+    model: string | null;
+    skipped: string | null;
+  } | null;
   retried: boolean;
   suggest: { id: string; name: string }[];
   asker: { id: string; name: string };

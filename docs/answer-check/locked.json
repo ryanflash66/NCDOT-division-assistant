@@ -1,0 +1,71 @@
+{
+  "items": 232,
+  "off": {
+    "value_ok": [
+      190,
+      204
+    ],
+    "critical": [
+      6,
+      232
+    ],
+    "silent_wrong": [
+      6,
+      232
+    ],
+    "total_p50": 4377.0,
+    "total_p95": 7569.0
+  },
+  "on": {
+    "value_ok": [
+      191,
+      204
+    ],
+    "critical": [
+      4,
+      232
+    ],
+    "silent_wrong": [
+      4,
+      232
+    ],
+    "total_p50": 4746.0,
+    "total_p95": 7046.0
+  },
+  "answered": 204,
+  "checked": 204,
+  "skipped": {},
+  "verdicts": {
+    "supported": 202,
+    "partially_supported": 2
+  },
+  "flagged": 2,
+  "catch": [
+    0,
+    4
+  ],
+  "false_alarm": [
+    0,
+    191
+  ],
+  "caught_ids": [],
+  "missed_ids": [
+    "tmsd-058",
+    "utilities-008",
+    "utilities-041",
+    "wztc-039"
+  ],
+  "false_alarm_ids": [],
+  "judge_p50": 1971,
+  "judge_p95": 2455,
+  "judge_mean": 1970.6176470588234,
+  "tokens_mean": [
+    1456.9411764705883,
+    49.40686274509804
+  ],
+  "cost_per_100": 0.17039754901960785,
+  "reasons": {
+    "tmsd-005": "The passage supports the no-L-distance condition but identifies a CAT-1 Anchor Unit for the trailing end of a multi-lane highway, contrary to the claim that no anchor unit is specified.",
+    "tmsd-097": "The passage supports the 300-foot guidance but does not establish that the entire guardrail chapter has no 500-foot minimum-gap requirement."
+  }
+}

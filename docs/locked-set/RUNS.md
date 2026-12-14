@@ -16,3 +16,5 @@ One line per run that included the locked split (README.md: run at release only)
 | 2026-11-05T16:20:43+00:00 | baseline-pre-answers | e7574ac0dc43dc1e9fc05acdbcfe44d40355407b | all | 280 |
 | 2026-11-17T00:55:01+00:00 | span-openai | d229207ba614e83e69c0748ac1e738bf889874c4 | all | 18 |
 | 2026-11-17T02:43:39+00:00 | openai-site-main | df9270584d66a2e183a7d042c6902d0f21e4e9eb | all | 280 |
+| 2026-12-14T23:35:34+00:00 | openai-site-dar748-check-off | 85499f38d19613b99413327d68e074b56b76d05a | all | 232 |
+| 2026-12-14T23:47:59+00:00 | openai-site-dar748-check-on | 85499f38d19613b99413327d68e074b56b76d05a | all | 232 |

@@ -93,13 +93,14 @@ class Runtime:
 
     def answerer(self, llm):
         from divrag.answer import Answerer
+        from divrag.judge import judge_from_settings
 
         s = self.settings
         return Answerer(self.retriever, llm, top_k=s.top_k, retry_min_score=s.retry_min_score if s.retry_on_refusal else None,
                         retry_min_seconds=s.retry_min_seconds, number_agreement=s.number_agreement,
                         row_guard=s.row_guard, conflict_check=s.conflict_check, precedence=s.document_precedence,
                         all_top_k=s.all_divisions_top_k, merged_candidates=s.all_divisions_candidates,
-                        readings=self.readings)
+                        readings=self.readings, judge=judge_from_settings(s, ledger=getattr(self, "ledger", None)))
 
     def retrieval(self, item: Dict[str, Any]) -> Dict[str, Any]:
         """The top-k ranking the answer is built from (Answerer.retrieve's first step, before the following chunks)."""
@@ -398,6 +399,9 @@ async def run_command(args) -> int:
     # Answers that may end with a "documents give different values" block (DAR-674) are new answers.
     if not site and settings.conflict_check:
         answer_config += "#conflict"
+    # Answers checked by the judge (DAR-748) carry its verdict: new answers.
+    if not site and settings.answer_judge:
+        answer_config += "#judge"
     if args.tag:
         answer_config += f"#{args.tag}"
     stopped = None
@@ -420,6 +424,7 @@ async def run_command(args) -> int:
         ledger = SpendLedger(settings.openai_monthly_budget_usd, settings.openai_budget_margin_usd,
                              store_from_env(os.environ))
         llm = client_from_settings(settings, ledger=ledger)
+        runtime.ledger = ledger  # the answer check's calls (DAR-748) count against the same limit
         if llm is None:
             stopped = "no OPENROUTER_API_KEY or OpenAI key: answers skipped"
         else:
@@ -444,6 +449,7 @@ async def run_command(args) -> int:
                             "keyword_search": site_health.get("keyword_search"),
                             "rerank_candidates": site_health.get("rerank_candidates"),
                             "number_agreement": site_health.get("number_agreement"),
+                            "answer_judge": site_health.get("answer_judge"),
                             "request_budget_seconds": None}
     report = build_report(args.label, items, rows, meta, stopped)
     json_path, md_path = write_outputs(report, Path(args.out))

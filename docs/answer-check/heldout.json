@@ -1,0 +1,91 @@
+{
+  "items": 284,
+  "off": {
+    "value_ok": [
+      227,
+      241
+    ],
+    "critical": [
+      6,
+      284
+    ],
+    "silent_wrong": [
+      6,
+      284
+    ],
+    "total_p50": 5021.0,
+    "total_p95": 8277.0
+  },
+  "on": {
+    "value_ok": [
+      227,
+      241
+    ],
+    "critical": [
+      8,
+      284
+    ],
+    "silent_wrong": [
+      8,
+      284
+    ],
+    "total_p50": 5426.0,
+    "total_p95": 7754.0
+  },
+  "answered": 262,
+  "checked": 262,
+  "skipped": {},
+  "verdicts": {
+    "supported": 254,
+    "partially_supported": 5,
+    "not_supported": 3
+  },
+  "flagged": 8,
+  "catch": [
+    0,
+    8
+  ],
+  "false_alarm": [
+    8,
+    241
+  ],
+  "caught_ids": [],
+  "missed_ids": [
+    "tmsd-h053",
+    "tmsd-h114",
+    "tmsd-h116",
+    "utilities-h078",
+    "utilities-h109",
+    "utilities-h110",
+    "wztc-h102",
+    "wztc-h106"
+  ],
+  "false_alarm_ids": [
+    "tmsd-h013",
+    "tmsd-h112",
+    "utilities-h026",
+    "utilities-h057",
+    "utilities-h081",
+    "utilities-h108",
+    "wztc-h016",
+    "wztc-h045"
+  ],
+  "judge_p50": 1979,
+  "judge_p95": 2585,
+  "judge_mean": 2027.7290076335878,
+  "tokens_mean": [
+    1598.4847328244275,
+    50.13740458015267
+  ],
+  "cost_per_100": 0.18491717557251908,
+  "reasons": {
+    "tmsd-h013": "The passage states that all fatal investigations were processed through the tracker as of July 2018, but does not establish when that practice began or rule out January 2016.",
+    "tmsd-h112": "The OCR lists \u201c2/3 A,\u201d \u201cD,\u201d and \u201cNear Side Widening,\u201d but does not establish that 2/3 A is the taper length ahead of D.",
+    "utilities-h026": "The UAM supports the 15-customer threshold for a utility providing service to the public, but the question does not establish that this water system provides service to the public.",
+    "utilities-h057": "The passage does not establish that the 60-inch minimum in the figure applies to the height of the Type III barricade.",
+    "utilities-h081": "The passage supports Section 1.14 and the no-expense compliance measure, but does not identify the section\u2019s title as \u201cEnforcement.\u201d",
+    "utilities-h108": "The passage states that no reversion clause is required when property is sold at fair market value, but it does not identify that provision as 23 CFR 710.409.",
+    "wztc-h016": "The passage says reviews are \u201cbi-annual,\u201d which is ambiguous and does not establish that they must occur every two years.",
+    "wztc-h045": "The chart supports approximately 200 feet for exactly 35 mph, but the passage does not establish that the row is labeled \u201c\u226435 mph\u201d; its extracted text reads \u201c= 35.\u201d"
+  }
+}
