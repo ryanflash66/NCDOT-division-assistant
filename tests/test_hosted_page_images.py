@@ -269,6 +269,10 @@ class _Retriever:
     def __init__(self, more=()):
         self.more = list(more)
 
+    # The second look brings the next page along (3d63e4f); these tests don't need one.
+    def with_next_page(self, hits):
+        return list(hits)
+
     def as_passages(self, hits):
         return list(hits)
 
