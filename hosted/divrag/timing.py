@@ -14,6 +14,8 @@ The steps, in pipeline order:
     recite      asking again for citations after an answer that cites nothing
     recheck     asking again after an answer with numbers its cited passages lack
     agree       a second model's answer for the number agreement check (NUMBER_AGREEMENT)
+    compare     the conflict check between documents (CONFLICT_CHECK)
+    judge       the answer check against the cited passages (ANSWER_JUDGE, DAR-748); runs alongside compare
     suggest     searching the other divisions for a "try asking X" suggestion
 
 A step that runs more than once in a question adds up; a step that didn't run
@@ -25,7 +27,7 @@ from contextlib import contextmanager
 from typing import Callable, Dict, Iterator, Optional
 
 STEPS = ("model_load", "embed", "search", "rerank", "llm", "citations", "retry", "recite", "recheck", "agree",
-         "compare", "suggest")
+         "compare", "judge", "suggest")
 
 # listener(step, "start" | "done", ms): ms is 0 at the start, and this run's time when it is done.
 Listener = Callable[[str, str, int], None]

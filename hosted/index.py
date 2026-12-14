@@ -48,6 +48,7 @@ from divrag.embedder import Embedder, cpu_info, model_cache_dir, reranker_from_s
 from divrag.faq import FaqService, Match, PageText, served_payload
 from divrag.faq import store_from_env as faq_store_from_env
 from divrag.index_file import IndexFile
+from divrag.judge import Judge, judge_from_settings
 from divrag.llm import MISCONFIGURED, TOO_SLOW, LLMError, OpenRouterClient, client_from_settings, tls_context
 from divrag.page_images import PageImages, headers_from_env, load_no_text_pages
 from divrag.readings import Readings, load as load_readings
@@ -137,14 +138,14 @@ class _Runtime:
                 self._retriever = retriever
             return self._retriever
 
-    def answerer(self, llm: OpenRouterClient) -> Answerer:
+    def answerer(self, llm: OpenRouterClient, judge: Optional[Judge] = None) -> Answerer:
         s = self.settings
         return Answerer(self.retriever(), llm, top_k=s.top_k, retry_min_score=s.retry_min_score if s.retry_on_refusal else None,
                         retry_min_seconds=s.retry_min_seconds, number_agreement=s.number_agreement,
                         row_guard=s.row_guard, page_images=self.page_images,
                         conflict_check=s.conflict_check, precedence=s.document_precedence,
                         all_top_k=s.all_divisions_top_k, merged_candidates=s.all_divisions_candidates,
-                        readings=self.readings)
+                        readings=self.readings, judge=judge)
 
 
 runtime = _Runtime(settings)
@@ -255,6 +256,11 @@ def _make_llm() -> OpenRouterClient:
     return client_from_settings(settings, ledger=spend)
 
 
+def _make_judge() -> Optional[Judge]:
+    """The answer check (DAR-748) when ANSWER_JUDGE is on: OpenAI only, on the same monthly spend ledger."""
+    return judge_from_settings(settings, ledger=spend)
+
+
 def _searched(target: Division, documents: Optional[List[str]]) -> Dict[str, int]:
     """What a question to `target` looked through, for the page's "Searched N passages in M documents".
 
@@ -357,6 +363,10 @@ async def health() -> Dict:
         # DAR-674: compare the documents behind a numeric answer, and the level order that recommends (none: the model).
         "conflict_check": settings.conflict_check,
         "document_precedence": list(settings.document_precedence),
+        # DAR-748: whether every answer is checked against its cited passages, by which model, and the bar.
+        "answer_judge": settings.answer_judge,
+        "answer_judge_model": settings.answer_judge_model if settings.answer_judge else None,
+        "answer_judge_min_confidence": settings.answer_judge_min_confidence if settings.answer_judge else None,
         # DAR-733: whether OpenAI gets the page images of scanned, sideways, table and figure passages.
         "page_images_to_model": settings.page_images_to_model,
         "page_images_max": settings.page_images_max if settings.page_images_to_model else None,
@@ -434,7 +444,7 @@ async def _answer(checked: Question, emit: Optional[Emit] = None) -> Tuple[int, 
     timer = StepTimer(steps)
     try:
         with timer.step("model_load"):  # waits for the models on a cold instance, near 0 once loaded
-            answerer = await asyncio.to_thread(runtime.answerer, _make_llm())
+            answerer = await asyncio.to_thread(runtime.answerer, _make_llm(), _make_judge())
         hits = await asyncio.to_thread(answerer.retrieve, question, target, timer, checked.documents, checked.history)
         retrieved = time.perf_counter()
         # httpx's timeout is per phase, so bound the whole call to stay under Vercel's 60 s.
@@ -510,10 +520,12 @@ def _payload(checked: Question, result: Answer, timer: StepTimer, steps: LiveSte
     timing = dict(timer.as_ms(), retrieval=round((retrieved - started) * 1000), total=_ms_since(started))
     log.info(
         "ask asker=%s target=%s chars=%d refused=%s uncited=%s retried=%s sources=%d model=%s first_model=%s "
-        "backup=%s unverified=%d agreed=%s stream=%s ms %s",
+        "backup=%s unverified=%d agreed=%s check=%s stream=%s ms %s",
         asker.id, target.id, len(checked.text), result.refused, result.uncited, result.retried, len(result.sources),
         result.model, result.first_model, result.backup_model, len(result.unverified),
-        None if result.second_opinion is None else result.second_opinion.agreed, streamed, _ms_text(timing),
+        None if result.second_opinion is None else result.second_opinion.agreed,
+        None if result.check is None else (result.check.verdict or f"not_checked:{result.check.skipped}"),
+        streamed, _ms_text(timing),
     )
     payload = result.as_dict()
     payload["asker"] = {"id": asker.id, "name": asker.name}

@@ -34,6 +34,12 @@ When the documents give different values, the answer ends with each value,
 its document's level (Federal, State, Division, Internal; register.py) and
 citation, and a recommendation labelled as one. Neither value is hidden.
 
+With ANSWER_JUDGE on (judge.py, DAR-748), every final answer is also read by
+an OpenAI judge model together with the passages it cites; an answer the judge
+can't confirm with confidence gets a notice above it ("please check the
+source"), and one the judge could not read is marked "not checked". The
+answer itself is never changed or dropped.
+
 answer() waits for the model's whole reply; answer_stream() passes the text on
 as it is written. Both grade, retry and refuse the same way.
 
@@ -60,6 +66,7 @@ from .agreement import SecondOpinion, answer_numbers, second_opinion, second_opi
 from .conflict import Conflict, check as check_conflict, worth_checking
 from .divisions import BY_ID, DIVISIONS, Division, document_for, is_all
 from .index_file import Hit
+from .judge import JUDGE_MIN_SECONDS, Judge, Verdict, not_checked
 from .llm import Completion, LLMError, OpenRouterClient, answered_by_backup
 from .page_images import PageImages
 from .query import split_parts
@@ -309,6 +316,9 @@ class Answer:
     # value and the recommendation; this is the same for the page. One per part of a message that
     # asks several things (DAR-745), in the parts' order; usually none or one.
     conflicts: List[Conflict] = field(default_factory=list)
+    # The answer check (judge.py, DAR-748) when ANSWER_JUDGE is on: the verdict, or why it is "not checked".
+    # None when the setting is off, and for a refusal (nothing to check).
+    check: Optional[Verdict] = None
 
     @property
     def conflict(self) -> Optional[Conflict]:
@@ -337,6 +347,7 @@ class Answer:
             "notices": self.notices(),
             "conflict": self.conflict.as_dict() if self.conflict else None,
             "conflicts": [c.as_dict() for c in self.conflicts],
+            "check": self.check.as_dict() if self.check else None,
             "suggest": [{"id": d, "name": BY_ID[d].name} for d in self.suggest],
         }
 
@@ -902,6 +913,7 @@ LIVE_STEPS: Tuple[Tuple[str, Tuple[str, ...]], ...] = (
     ("recheck", ("recheck",)),
     ("agree", ("agree",)),
     ("compare", ("compare",)),
+    ("judge", ("judge",)),
     ("suggest", ("suggest",)),
 )
 
@@ -909,7 +921,7 @@ LIVE_STEPS: Tuple[Tuple[str, Tuple[str, ...]], ...] = (
 # unverified number, or, for "agree", an answer with numbers while
 # NUMBER_AGREEMENT is on), so the page isn't told about them in advance: a step
 # left "not started" at the end would read as if the answer stopped short (DAR-636).
-OCCASIONAL_STEPS = ("retry", "recite", "recheck", "agree", "compare", "suggest")
+OCCASIONAL_STEPS = ("retry", "recite", "recheck", "agree", "compare", "judge", "suggest")
 
 
 def live_step_labels(target: Division, passages: int, top_k: int) -> Dict[str, str]:
@@ -926,6 +938,7 @@ def live_step_labels(target: Division, passages: int, top_k: int) -> Dict[str, s
         "recheck": "Checking the numbers against the source…",
         "agree": "Asking a second model to check the numbers…",
         "compare": "Comparing what the documents say…",
+        "judge": "Checking the answer against the cited pages…",
         "suggest": "Checking whether another division covers it",
     }
 
@@ -979,6 +992,11 @@ class LiveSteps:
             self._emit("step", {"id": live, "label": self._labels[live], "status": status, "ms": ms})
 
 
+async def _nothing(value: Any) -> Any:
+    """`value`, as an awaitable: a check that doesn't run, in asyncio.gather."""
+    return value
+
+
 def _chunk_key(chunk: Dict) -> Tuple:
     """A chunk's identity that survives a copy: its document, pages and text."""
     return (chunk.get("division"), chunk.get("source"), chunk.get("page"), chunk.get("page_end"), chunk.get("text"))
@@ -1003,7 +1021,7 @@ class Answerer:
                  row_guard: bool = False, page_images: Optional[PageImages] = None,
                  conflict_check: bool = False, precedence: Sequence[str] = (),
                  all_top_k: Optional[int] = None, merged_candidates: int = DEFAULT_MERGED_CANDIDATES,
-                 readings: Optional[Readings] = None):
+                 readings: Optional[Readings] = None, judge: Optional[Judge] = None):
         # ALL_DIVISIONS_TOP_K and ALL_DIVISIONS_CANDIDATES (DAR-666): an "All divisions" question's passages
         # and reranked pool; None reads top_k passages, as a single division's question does.
         self.all_top_k = all_top_k or top_k
@@ -1012,6 +1030,7 @@ class Answerer:
         self.precedence = tuple(precedence)  # DOCUMENT_PRECEDENCE: the recommendation by level order; () the model's
         # PAGE_READINGS (DAR-739): a passage from a page whose two readings differ carries its image reading.
         self.readings = readings
+        self.judge = judge  # ANSWER_JUDGE (DAR-748): every final answer is checked against its cited passages
         self.page_images = page_images  # PAGE_IMAGES_TO_MODEL: page images go with their passages (page_images.py)
         self.row_guard = row_guard  # flag a number read from a table row the question's labels don't point to (rowcheck.py)
         self.retriever = retriever
@@ -1353,6 +1372,33 @@ class Answerer:
                     for part in parts))
         return [c for c in found if c is not None]
 
+    async def _check(self, question: str, raw: str, hits: List[Hit], unverified: Sequence[str], target: Division,
+                     deadline: Optional[float], timer: Optional[StepTimer]) -> Optional[Verdict]:
+        """The answer check (judge.py), when ANSWER_JUDGE is on; None when it is off.
+
+        The judge reads the model's final reply `raw` with its own [n] markers
+        and only the passages those markers cite, numbered as cited (all the
+        passages when it cites none): a smaller prompt than the answer's, so
+        the check costs about a second, and the claims it is asked about are
+        the ones the reader can follow to a page. The numbers verify.py could
+        not find in those passages go along as hints. Too little time left,
+        and the answer is marked "not checked" instead of running past the
+        request budget.
+        """
+        if self.judge is None:
+            return None
+        if not _time_left(deadline, JUDGE_MIN_SECONDS):
+            log.info("too little time left for the answer check; marked not checked")
+            return not_checked("no_time", self.judge.min_confidence)
+        answer = raw.replace(NOT_FOUND, "")
+        cited = cited_numbers(_EMPTY_CITATION.sub("", answer), len(hits)) or list(range(1, len(hits) + 1))
+        every = is_all(target)
+        passages = "\n\n---\n\n".join(f"[{n}] ({_locator(hits[n - 1], division=every)})\n{passage_text(hits[n - 1].chunk)}"
+                                        for n in cited)
+        timeout = None if deadline is None else deadline - time.monotonic() - RETRY_MARGIN_SECONDS
+        with timed(timer, "judge"):
+            return await self.judge.check(question, answer, passages, unverified, timeout)
+
     async def answer(self, question: str, asker: Division, target: Division, hits: List[Hit],
                      deadline: Optional[float] = None, timer: Optional[StepTimer] = None,
                      history: Sequence[Dict[str, str]] = (), refused_by: Sequence[str] = ()) -> Answer:
@@ -1468,8 +1514,13 @@ class Answerer:
                    if text else None)
         if opinion:
             unverified = list(dict.fromkeys([*unverified, *opinion.disagreed]))
-        conflicts = (await self._conflicts(question, history, target, text, hits, asked, deadline, timer)
-                     if text and sources else [])
+        # The conflict check and the answer check both read the final answer, so they run side by side:
+        # the wait is the slower one's, not the two added up.
+        conflicts, check = await asyncio.gather(
+            self._conflicts(question, history, target, text, hits, asked, deadline, timer) if text and sources
+            else _nothing([]),
+            self._check(question, completion.text, hits, unverified, target, deadline, timer) if text
+            else _nothing(None))
         if conflicts:
             # The blocks cite passages by their numbers in `hits`, as the answer does, so all are renumbered together.
             blocks = "\n\n".join(c.block() for c in conflicts)
@@ -1488,4 +1539,4 @@ class Answerer:
                           retried=retried, first_model=first_model, backup_model=backup)
         return Answer(text, refused=False, sources=sources, model=completion.model, retried=retried,
                       first_model=first_model, uncited=not sources, unverified=unverified, citation_fix=citation_fix,
-                      second_opinion=opinion, backup_model=backup, conflicts=conflicts)
+                      second_opinion=opinion, backup_model=backup, conflicts=conflicts, check=check)

@@ -1,6 +1,6 @@
 "use client";
 
-import { AnswerFooter, AnswerText } from "@/components/assistant-ui/elements/answer";
+import { AnswerCheck, AnswerFooter, AnswerText } from "@/components/assistant-ui/elements/answer";
 import { useDivisionMention } from "@/components/assistant-ui/elements/division-mention";
 import { ThreadFollowupSuggestions } from "@/components/assistant-ui/elements/follow-up-suggestions.aui";
 import { StepsPart } from "@/components/assistant-ui/elements/steps";
@@ -360,6 +360,7 @@ const AssistantMessage: FC = () => {
         className="text-foreground px-2 leading-relaxed wrap-break-word"
       >
         <AnswerHead />
+        <AnswerCheck />
         <MessagePrimitive.Parts components={ANSWER_PARTS} />
         <AnswerFooter />
         <MessageError />

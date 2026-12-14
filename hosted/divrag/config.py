@@ -74,6 +74,14 @@ LLM_PROVIDER=openai. Everything else has a default suitable for the public demo.
                                 more documents, one more model call compares them; when they disagree the reply names
                                 each document's value, level and citation and a labelled recommendation (DAR-674,
                                 conflict.py)
+    ANSWER_JUDGE                "off" (default) or "on": after the answer is final, an OpenAI judge model reads it with
+                                the passages it cites and returns supported / partially_supported / not_supported with
+                                a confidence; anything less than a confident "supported" gets a notice above the answer,
+                                and a check that can't run is shown as "not checked" (DAR-748, judge.py). Needs
+                                OPENAI_API_KEY; never asks the free models. Counts against the OpenAI monthly limit
+    ANSWER_JUDGE_MIN_CONFIDENCE the confidence a "supported" verdict needs to go unflagged, 0-1 (default 0.7)
+    ANSWER_JUDGE_MODEL          the judge's OpenAI model (default OPENAI_MODEL); another model needs
+                                ANSWER_JUDGE_PRICE_PER_MILLION ("in,out" dollars) unless its price is known
     DOCUMENT_PRECEDENCE         which register level governs when documents disagree, highest first, for example
                                 "federal,state,division,internal" (default unset: the recommendation is the model's
                                 judgment; see register.py)
@@ -177,6 +185,11 @@ class Settings:
     page_readings: bool = True
     conflict_check: bool = False
     document_precedence: Tuple[str, ...] = ()
+    # The answer check (DAR-748, judge.py): on/off, the confidence a "supported" needs, the judge model and its prices.
+    answer_judge: bool = False
+    answer_judge_min_confidence: float = 0.7
+    answer_judge_model: str = DEFAULT_OPENAI_MODEL
+    answer_judge_prices: Optional[Tuple[float, float]] = None
     faq: bool = True
     faq_threshold: float = DEFAULT_FAQ_THRESHOLD
     # An "All divisions" question (DAR-666): the passages its first answer reads, and how many of the
@@ -414,6 +427,19 @@ def load_settings(env: Optional[Mapping[str, str]] = None) -> Settings:
         # Without a price the monthly cap (DAR-715) would count nothing and never stop the paid model.
         raise ValueError(f"OPENAI_MODEL {openai_model!r} has no known price: set OPENAI_PRICE_PER_MILLION to "
                          "its input,output dollars per million tokens")
+    judge = _setting(env, "ANSWER_JUDGE", "off").lower()
+    if judge not in ("on", "off", "1", "0", "true", "false"):
+        raise ValueError(f"ANSWER_JUDGE must be on or off, got {judge!r}")
+    judge_confidence = float(_setting(env, "ANSWER_JUDGE_MIN_CONFIDENCE", "0.7"))
+    if not 0 <= judge_confidence <= 1:
+        raise ValueError(f"ANSWER_JUDGE_MIN_CONFIDENCE must be between 0 and 1, got {judge_confidence}")
+    judge_model = env.get("ANSWER_JUDGE_MODEL", "").strip() or openai_model
+    judge_prices = (openai_prices if judge_model == openai_model and not env.get("ANSWER_JUDGE_PRICE_PER_MILLION")
+                    else price_for(judge_model, env, "ANSWER_JUDGE_PRICE_PER_MILLION"))
+    if judge in ("on", "1", "true") and judge_prices is None:
+        # Like OPENAI_MODEL: without a price the judge's calls would count nothing against the monthly limit.
+        raise ValueError(f"ANSWER_JUDGE_MODEL {judge_model!r} has no known price: set ANSWER_JUDGE_PRICE_PER_MILLION "
+                         "to its input,output dollars per million tokens")
     budget_usd = _boost(env, "OPENAI_MONTHLY_BUDGET_USD", DEFAULT_BUDGET_USD)
     margin_usd = _boost(env, "OPENAI_BUDGET_MARGIN_USD", DEFAULT_MARGIN_USD)
     if budget_usd > 0 and margin_usd >= budget_usd:
@@ -462,6 +488,10 @@ def load_settings(env: Optional[Mapping[str, str]] = None) -> Settings:
         page_readings=readings in ("on", "1", "true"),
         conflict_check=conflict in ("on", "1", "true"),
         document_precedence=precedence,
+        answer_judge=judge in ("on", "1", "true"),
+        answer_judge_min_confidence=judge_confidence,
+        answer_judge_model=judge_model,
+        answer_judge_prices=judge_prices,
         faq=faq in ("on", "1", "true"),
         faq_threshold=faq_threshold,
         all_divisions_top_k=all_top_k,

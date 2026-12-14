@@ -678,7 +678,7 @@ def test_a_streamed_answer_that_outlasts_the_time_budget_ends_with_an_error(api,
 def test_a_stream_still_ends_before_vercel_stops_the_function(api, monkeypatch):
     client, _, _ = api
 
-    def slow_models(llm):
+    def slow_models(llm, judge=None):
         time.sleep(0.5)  # a cold start that eats the budget before the answer's own deadline starts
         raise AssertionError("never reached: the stream stops first")
 

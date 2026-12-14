@@ -84,6 +84,22 @@ export function backupNotice(payload: {
   };
 }
 
+/**
+ * The line above an answer from the answer check (DAR-748), or null: "flag" when the judge could
+ * not confirm the answer against its cited pages (with the judge's one-line reason), "unchecked"
+ * when the check could not run. The server writes the notice; the page only places it.
+ */
+export function checkNotice(payload: {
+  refused: boolean;
+  check?: { checked: boolean; flagged: boolean; notice: string | null; reason: string } | null;
+}): { kind: "flag" | "unchecked"; text: string; reason: string | null } | null {
+  const check = payload.check;
+  if (!check || payload.refused || !check.notice) return null;
+  if (!check.checked) return { kind: "unchecked", text: check.notice, reason: null };
+  if (!check.flagged) return null;
+  return { kind: "flag", text: check.notice, reason: check.reason || null };
+}
+
 /** "Checked answer, Nov 20, 2026." from the YYYY-MM-DD a person checked it (DAR-673); the date as sent if it isn't one. */
 export function checkedText(checkedOn: string): string {
   const match = /^(\d{4})-(\d{2})-(\d{2})$/.exec(checkedOn);

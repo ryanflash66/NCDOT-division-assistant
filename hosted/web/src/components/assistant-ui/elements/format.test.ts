@@ -1,5 +1,5 @@
 import { describe, expect, it } from "vitest";
-import { backupNotice, checkedText, disputedText, unverifiedReasons, unverifiedText } from "./format";
+import { backupNotice, checkNotice, checkedText, disputedText, unverifiedReasons, unverifiedText } from "./format";
 
 describe("backupNotice", () => {
   it("asks for the cited page to be checked when the backup model answered (DAR-735)", () => {
@@ -57,5 +57,21 @@ describe("checkedText (DAR-673)", () => {
 
   it("keeps a date it can't read as sent", () => {
     expect(checkedText("last week")).toBe("Checked answer, last week.");
+  });
+});
+
+describe("checkNotice (DAR-748)", () => {
+  const base = { checked: true, flagged: false, notice: null as string | null, reason: "" };
+  it("flags an answer the judge could not confirm, with its reason", () => {
+    expect(checkNotice({ refused: false, check: { ...base, flagged: true, notice: "Could not confirm.", reason: "45 mph is not cited." } }))
+      .toEqual({ kind: "flag", text: "Could not confirm.", reason: "45 mph is not cited." });
+  });
+  it("says not checked when the check could not run", () => {
+    expect(checkNotice({ refused: false, check: { ...base, checked: false, notice: "Not double-checked." } })?.kind).toBe("unchecked");
+  });
+  it("shows nothing for a confirmed answer, a refusal, or no check", () => {
+    expect(checkNotice({ refused: false, check: base })).toBeNull();
+    expect(checkNotice({ refused: true, check: { ...base, flagged: true, notice: "x" } })).toBeNull();
+    expect(checkNotice({ refused: false })).toBeNull();
   });
 });
