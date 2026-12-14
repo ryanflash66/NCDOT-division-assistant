@@ -13,7 +13,9 @@ again, for a new edition published at the same URL). Each download goes to a
 .part file and only replaces the real name once it starts with the PDF header,
 so a login page or an error page served with status 200 never passes for a
 document. A failed URL is reported and the rest still download; the exit code
-is 1 if any failed.
+is 1 if any failed. A host that does not answer at all (a timeout, a refused
+connection or a name that does not resolve) is tried once: its other documents
+are reported as skipped, not waited on.
 
 docs/source-documents/SOURCES.md lists the same documents for people, with each
 file's page count and the date it was fetched. --check-sources compares it with
@@ -27,6 +29,8 @@ import argparse
 import datetime
 import re
 import sys
+import urllib.error
+import urllib.parse
 import urllib.request
 from dataclasses import dataclass
 from pathlib import Path
@@ -42,10 +46,38 @@ SOURCES_FILE = HOSTED_DIR.parent / "docs" / "source-documents" / "SOURCES.md"
 PDF_HEADER = b"%PDF-"
 # connect.ncdot.gov is SharePoint; send a browser-like agent rather than urllib's default.
 _USER_AGENT = "Mozilla/5.0 (compatible; ncdot-division-assistant document fetch)"
+# Seconds a socket may sit idle, per connect or read, not per whole download: a
+# large PDF that keeps arriving never hits it. It was 120; on Dec 14 every FHWA
+# host stopped answering, and 22 documents at 120 s each pushed the Vercel build
+# (RENDER_PAGES=1) past its 45-minute limit. When it worked, files started within
+# a few seconds.
+DOWNLOAD_TIMEOUT = 30
 
 
 class FetchError(Exception):
-    """A document that could not be downloaded, with a reason fit to print."""
+    """A document that could not be downloaded, with a reason fit to print.
+
+    `unreachable` is True when the host never answered (no HTTP status came
+    back), so its other documents would most likely only time out as well.
+    """
+
+    def __init__(self, message: str, unreachable: bool = False):
+        super().__init__(message)
+        self.unreachable = unreachable
+
+
+def _is_unreachable(exc: BaseException) -> bool:
+    """True for a timeout or a connection that failed before any HTTP reply.
+
+    An HTTP error (404, 403…) means the host answered, so it is not unreachable.
+    """
+    if isinstance(exc, urllib.error.HTTPError):
+        return False
+    return isinstance(exc, (TimeoutError, ConnectionError, urllib.error.URLError))
+
+
+def host(url: str) -> str:
+    return urllib.parse.urlsplit(url).netloc.lower()
 
 
 @dataclass(frozen=True)
@@ -68,7 +100,7 @@ def is_pdf(path: Path) -> bool:
         return False
 
 
-def _download(url: str, dest: Path, timeout: float = 120) -> None:
+def _download(url: str, dest: Path, timeout: float = DOWNLOAD_TIMEOUT) -> None:
     request = urllib.request.Request(url, headers={"User-Agent": _USER_AGENT})
     with urllib.request.urlopen(request, timeout=timeout) as response, open(dest, "wb") as out:  # noqa: S310 - URLs from divisions.py
         while True:
@@ -93,7 +125,7 @@ def fetch(url: str, dest: Path, download: Optional[Callable[[str, Path], None]] 
         download(url, part)
     except Exception as exc:  # noqa: BLE001 - every network or HTTP error becomes one line of output
         part.unlink(missing_ok=True)
-        raise FetchError(f"download failed: {exc}") from exc
+        raise FetchError(f"download failed: {exc}", unreachable=_is_unreachable(exc)) from exc
     if not is_pdf(part):
         part.unlink(missing_ok=True)
         raise FetchError("the URL did not return a PDF (moved, or behind a login?)")
@@ -188,12 +220,19 @@ def main(argv: List[str]) -> int:
 
     divisions = [BY_ID[d] for d in args.division] if args.division else list(DIVISIONS)
     failed = 0
+    unreachable: set = set()
     for division, document, dest in targets(divisions, args.dest):
         name = f"{division.id}/{document.file}"
+        if host(document.url) in unreachable and (args.force or not is_pdf(dest)):
+            failed += 1
+            print(f"SKIPPED {name}: {host(document.url)} did not answer earlier\n  {document.url}", flush=True)
+            continue
         try:
             downloaded = fetch(document.url, dest, force=args.force)
         except FetchError as exc:
             failed += 1
+            if exc.unreachable:
+                unreachable.add(host(document.url))
             print(f"FAILED {name}: {exc}\n  {document.url}", flush=True)
             continue
         size = dest.stat().st_size / 1e6

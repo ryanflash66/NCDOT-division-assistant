@@ -27,6 +27,12 @@
           "value": "default-src 'self'; script-src 'self' 'sha256-5Wm0e8fR/Pa7OhOEWp6KVIiQsrxFv1e+x3U++Z1V4lE='; style-src 'self' 'unsafe-inline'; img-src 'self' data: blob:; font-src 'self' data:; connect-src 'self'; frame-ancestors 'none'; object-src 'none'; base-uri 'self'; form-action 'self'"
         }
       ]
+    },
+    {
+      "source": "/pages/(.*)",
+      "headers": [
+        { "key": "Cache-Control", "value": "public, max-age=604800" }
+      ]
     }
   ]
 }

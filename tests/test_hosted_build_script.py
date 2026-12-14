@@ -82,7 +82,9 @@ def test_the_page_images_stay_out_of_the_function_bundle():
     config = json.loads((ROOT / "hosted" / "vercel.json").read_text(encoding="utf-8"))
     function = config["functions"]["index.py"]
     # public/ is bundled (the page and the manifest), the images and the downloaded PDFs are not.
-    assert function["includeFiles"] == "public/**"
+    # Only top-level files and assets/: with public/** the 247.5 MB of rendered pages went into
+    # the function anyway (547 MB > 500 MB), whatever excludeFiles said (PR #67, decision log).
+    assert function["includeFiles"] == "public/{*,assets/**}"
     excluded = function["excludeFiles"].strip("{}").split(",")
     assert "public/pages/**" in excluded and "documents/**" in excluded
     assert config["buildCommand"] == "bash scripts/build.sh"

@@ -252,7 +252,7 @@ The 32 edge cases come from the evaluation research note (`.handoff/redo-nov4/C-
 | Answerable questions refused | 14/204 (4–11%) | DAR-662 |
 | Wrong cell read from the right table, shown with a citation; the number check catches none | 8/232 (2–7%) | DAR-663: two models must agree on a number |
 | The model reads 5 passages; the right page is often 6th to 8th | right page in the top 8 for 231/245 (91–97%, both splits) | DAR-664: 8 passages with a wrong-row guard |
-| Page images are built but off in production (bundle size) | | DAR-665 |
+| Page images are on in production, but each production build now takes about 4 min instead of 21 s | 5,797 pages, 247.5 MB, served outside the function | DAR-665, closed (decision log D3) |
 | Footnote questions got worse | value right 10/13 (50–92%) → 8/13 (36–82%) | no ticket yet |
 | Questions not reviewed by a domain expert | | no ticket yet |
 | Scorer fails an answer that also cites a correct second page | 10 misses to hand-check | no ticket yet |
