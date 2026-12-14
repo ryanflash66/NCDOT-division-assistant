@@ -400,7 +400,7 @@ Shipped defaults:
 | `FUSION_WEIGHTS` | 1,1 |
 | RRF k | 60 |
 | BM25 k1 / b | 1.2 / 0.75 |
-| `RENDER_PAGES` | off |
+| `RENDER_PAGES` | on in production since Dec 14 (D3, DAR-665) |
 
 Models: `nvidia/nemotron-3-ultra-550b-a55b:free`, then `nvidia/nemotron-3.5-super-vl:free`, then `google/gemma-4-31b-it:free`.
 
