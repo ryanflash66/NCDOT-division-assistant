@@ -183,3 +183,41 @@ def test_document_file_names_are_unique_across_divisions():
     assert len(files) == len(set(files))
     assert all(doc.url.startswith("https://") for d in DIVISIONS for doc in d.documents)
     assert set(BY_ID) == {d.id for d in DIVISIONS}
+
+
+def test_a_host_that_times_out_is_tried_once_and_its_other_documents_are_skipped(tmp_path, monkeypatch, capsys):
+    # Dec 14: every FHWA host timed out; waiting on each of its 22 documents
+    # pushed the Vercel build past 45 minutes. Other hosts must still download.
+    first = Document(file="A.pdf", title="A", url="https://ops.fhwa.dot.gov/a.pdf")
+    second = Document(file="B.pdf", title="B", url="https://OPS.fhwa.dot.gov/b.pdf")
+    other = Document(file="C.pdf", title="C", url="https://connect.ncdot.gov/c.pdf")
+    division = Division(id="demo", name="Demo", unit="Demo Unit", documents=(first, second, other))
+    monkeypatch.setattr(fetch_documents, "BY_ID", {"demo": division})
+    monkeypatch.setattr(fetch_documents, "DIVISIONS", (division,))
+    monkeypatch.setattr(fetch_documents, "SOURCES_FILE", tmp_path / "missing.md")
+
+    calls = []
+
+    def download(url, dest):
+        calls.append(url)
+        if "fhwa" in url:
+            raise fetch_documents.urllib.error.URLError(TimeoutError("timed out"))
+        dest.write_bytes(PDF)
+    monkeypatch.setattr(fetch_documents, "_download", download)
+
+    assert fetch_documents.main(["--dest", str(tmp_path)]) == 1
+    out = capsys.readouterr().out
+    assert calls == [first.url, other.url]
+    assert "FAILED demo/A.pdf" in out
+    assert "SKIPPED demo/B.pdf: ops.fhwa.dot.gov did not answer earlier" in out
+    assert "fetched demo/C.pdf" in out
+    assert "1 of 3 document(s) ready" in out
+
+
+def test_an_http_error_does_not_mark_the_host_unreachable():
+    # A 404 means the host answered; its other documents may well be there.
+    not_found = fetch_documents.urllib.error.HTTPError("https://x/a.pdf", 404, "Not Found", None, None)
+    assert not fetch_documents._is_unreachable(not_found)
+    assert not fetch_documents._is_unreachable(OSError("HTTP Error 404: Not Found"))
+    assert fetch_documents._is_unreachable(TimeoutError("timed out"))
+    assert fetch_documents._is_unreachable(fetch_documents.urllib.error.URLError("Name or service not known"))
