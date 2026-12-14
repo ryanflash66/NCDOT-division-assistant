@@ -21,6 +21,7 @@ answers only by the run-to-run variation of the model.
 
 import argparse
 import json
+import sys
 import math
 import statistics
 from pathlib import Path
@@ -182,7 +183,8 @@ def main(argv: Optional[List[str]] = None) -> int:
         out.parent.mkdir(parents=True, exist_ok=True)
         out.write_text(text, encoding="utf-8")
         out.with_suffix(".json").write_text(json.dumps(result, indent=2), encoding="utf-8")
-    print(text)
+    # Windows consoles default to cp1252, which has no "≤".
+    sys.stdout.buffer.write((text + "\n").encode("utf-8"))
     return 0
 
 
